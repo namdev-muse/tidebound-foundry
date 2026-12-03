@@ -2,7 +2,7 @@
 
 A 3D domino-chain puzzle built with Three.js, set in a flooded brass foundry at lamplight. Tap-place brass dominoes on a floor of stone and water within a piece budget, rotate them in discrete 90° taps, then tap TOPPLE: the starter hammer falls, the chain runs cell by cell, and every cast-bronze bell in the chamber must ring in one topple. Placement + rotation is the skill.
 
-**Status: v0.1.0 — M1 core, live.** Play at https://namdev-muse.github.io/tidebound-foundry/ — the M1 core ships 3 hand-crafted chambers (First Casting / The Bend / High Water), a deterministic chain sim with solver-certified pars, the water-sink and bell pass-through rules, special-piece sim rules (Splitter / Heavy / Floater) defined and unit-tested but locked in the UI until the M4 economy, a live animated menu with a demo chain toppling behind the panels, and a custom stamped-brass UI kit.
+**Status: v0.2.0 — M2 chamber craft, live.** Play at https://namdev-muse.github.io/tidebound-foundry/ — 12 hand-crafted chambers with solver-certified pars strictly increasing 6→19, a deterministic chain sim, the water-sink and bell pass-through rules, special-piece sim rules (Splitter / Heavy / Floater) defined and unit-tested but locked in the UI until the M4 economy (M2 plants the seeds: flooded crossings/vaults/causeway for Floaters, twin-lane junctions for Splitters), a live animated menu with a demo chain toppling behind the panels, and a custom stamped-brass UI kit.
 
 ![Menu](docs/screenshots/menu-1280x720.png)
 ![Gameplay](docs/screenshots/gameplay-1280x720.png)
@@ -17,13 +17,22 @@ A 3D domino-chain puzzle built with Three.js, set in a flooded brass foundry at 
 - Score: 1000 for the clear, 500 per bell, 100 per unused piece, plus a time bonus. Best score and rank (S/A/B) are saved per chamber; clearing unlocks the next.
 - The **?** slots in the piece tray are special pieces the foundry hasn't cast yet (Splitter, Heavy, Floater — their sim rules exist and are unit-tested; the M4 economy unlocks them).
 
-## Chambers (M1 — 3 chambers)
+## Chambers (M2 — 12 chambers)
 
 | # | Chamber | Bells | Budget | Par | Identity |
 |---|---------|-------|--------|-----|----------|
 | 1 | First Casting | 1 | 9 | 6 | Teaching chamber — straight line from hammer to bell, no water |
-| 2 | The Bend | 2 | 8 | 6 | L-bend: one bell on the straight (pass-through), one around the corner (rotate) |
-| 3 | High Water | 2 | 13 | 11 | A flooded strip crosses the direct line — route around or the chain sinks |
+| 2 | The Bend | 2 | 10 | 8 | L-bend: one bell on the straight (pass-through), one around the corner (rotate) |
+| 3 | High Water | 2 | 12 | 10 | A flooded strip crosses the direct line — route around or the chain sinks |
+| 4 | Twin Turns | 2 | 13 | 11 | S-bend: north bell, then south-east — two turns, facings are the skill |
+| 5 | Iron Gallery | 2 | 14 | 12 | Iron pillars — weave north bell then south in one chain |
+| 6 | The Crossing | 2 | 15 | 13 | Flooded cross bars the straight line — route around (Floater seed) |
+| 7 | The Triangle | 3 | 16 | 14 | Three bells in a triangle — one chain visits all three |
+| 8 | Flooded Vault | 2 | 17 | 15 | Drowned vault block — skirt south, low bell, then climb (Floater seed) |
+| 9 | Serpent Run | 2 | 18 | 16 | Iron walls force a serpent — north, south, north again |
+| 10 | Twin Lanes | 3 | 19 | 17 | U-loop: east on top, around the end, west on bottom (Splitter seed) |
+| 11 | The Causeway | 2 | 20 | 18 | Dry causeway through a water field — east, north, west (Floater seed) |
+| 12 | Grand Casting | 3 | 21 | 19 | Finale: iron + water + three bells — west/north, east across top, south |
 
 Pars are certified by a Dijkstra solver over chain-head states and replayed through the public `placePiece`/`rotatePiece`/`topple` inputs in the bot harness. Budgets sit at par+2/par+3 so random placement cannot flail into a win.
 
@@ -57,15 +66,15 @@ Pars are certified by a Dijkstra solver over chain-head states and replayed thro
 npm test            # smoke + bot gates
 npm run smoke       # sim rules: chain propagation, bell pass-through, water
                     # sink, splitter/heavy/floater, budget denials, score/
-                    # rank/save, par certification, version 0.1.0
-npm run bot         # anti-slop gates: solver clears all 3 chambers in
+                    # rank/save, par certification, version 0.2.0
+npm run bot         # anti-slop gates: solver clears all 12 chambers in
                     # exactly par via public inputs; random placement
-                    # 0/50 per chamber; straight-line spam fails 2-3;
+                    # 0/50 per chamber; straight-line spam fails 2-12;
                     # no-input never clears
 npm run render-check  # headless Chromium: menu over live demo, real-click
                       # place/rotate/topple clears chamber 1, denied names
                       # reason, complete + rank + save/unlock, pause,
-                      # ?chamber=3, FPS guard, portrait
+                      # ?chamber=3 + ?chamber=12, FPS guard, portrait
 npm run screenshots   # size sweep 1280x720 / 2560x1080 / 1080x2340
 npm run serve         # local server on port 8952
 ```
@@ -75,9 +84,9 @@ npm run serve         # local server on port 8952
 - `?chamber=N` jumps straight into chamber N; `?unlock=1` unlocks all chambers; `?seed=N` fixes the run seed.
 - `window.__foundry` exposes `version`, `state`, `chambers()`, `solution(n)`, `startChamber(n)`, `placeAt(x,z)`, `rotateAt(x,z)`, `removeAt(x,z)`, `topple()`, `reset()`, `autopilot(on)`, `info()`, `feel()`, `audio()`, `fps()`, `cellScreen(x,z)` for tests and playtests.
 
-## Known issues (v0.1.0)
+## Known issues (v0.2.0)
 
-- **First live build (M1 core).** Three chambers only — the full 12-chamber curve, feel pass, depth systems and graphics max-out land in M2–M5 of the sprint.
+- **M2 chamber craft.** All 12 chambers ship with solver-certified pars — the feel pass, depth systems (salvage economy) and graphics max-out land in M3–M5 of the sprint.
 - **Special pieces are locked.** Splitter / Heavy / Floater rules exist in the sim and are unit-tested, but the UI shows them as "?" slots; the M4 salvage economy unlocks them.
 - **Portrait framing.** On tall phone aspect ratios the 12-wide floor fits the width, leaving vertical bands above/below — a geometry limit of fitting a wide floor in a narrow viewport.
 
