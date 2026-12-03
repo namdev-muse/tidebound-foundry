@@ -1,5 +1,9 @@
 # Tidebound Foundry — devlog
 
+## v0.2.0 — M2 chamber craft (2026-12-04)
+
+Twelve hand-crafted chambers with solver-certified pars strictly increasing 6, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19 (increments ≤2, no cliff), budgets at par+2 (teaching chamber par+3). Chambers 2–3 retuned to fit the curve (The Bend par 6→8, High Water par 11→10); chambers 4–12 new: Twin Turns (S-bend), Iron Gallery (pillars), The Crossing (flooded cross), The Triangle (3 bells), Flooded Vault (drowned block), Serpent Run (iron zigzag), Twin Lanes (U-loop, 3 bells), The Causeway (dry lanes through water), Grand Casting (iron + water + 3 bells). M4 seeds planted: flooded cross/vault/causeway/Grand-Casting gap for Floaters, twin-lane U-junction and Grand-Casting top junction for Splitters — all still domino-solvable now, so M4 can raise water/tighten budgets to make specials necessary. Solver reuses no cell on any chamber (layouts avoid backtrack dead-ends the Dijkstra head-state solver cannot model). Gates: smoke + bot (solver clears all 12 in exactly par via public inputs; random 0/50, straight-line spam fails 2–12, no-input never clears), headless render check + size sweep, live tap-only FUN playtest on an early/mid/late spread — details in the milestone log.
+
 ## v0.1.0 — M1 core (2026-12-04, local build)
 
 First build of Tidebound Foundry, game #24 in the sprint chain (second 3D game of the next loop). Built locally by the Iron Salvo finale run; the GitHub repo, Pages deploy and live FUN playtest land at the first milestone run.
