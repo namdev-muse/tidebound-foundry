@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Tidebound Foundry — Domino Chain Puzzle</title>
+<meta name="description" content="Tidebound Foundry: a 3D domino-chain puzzle in a flooded brass foundry. Tap-place brass dominoes within a piece budget, rotate them, then TOPPLE — the starter hammer falls, the chain runs, and every bell must ring.">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+  }
+}
+</script>
+</head>
+<body>
+<div id="game-container"></div>
+<div id="hit-flash" class="hit-flash" aria-hidden="true"></div>
+
+<!-- HUD -->
+<div id="hud" class="hidden">
+  <div class="hud-left">
+    <span id="hud-chamber">Chamber 1 — First Casting</span>
+    <span id="hud-time">0:00</span>
+    <span id="hud-score" class="hud-best">Score 0</span>
+  </div>
+  <div class="hud-mid">
+    <span id="hud-bells">Bells 0/1</span>
+    <span id="hud-pieces" class="hud-pieces"><span class="hud-pieces-label">PIECES</span><span id="hud-pieces-pips"></span><span id="hud-pieces-count">0/9</span></span>
+  </div>
+  <div class="hud-right">
+    <button id="btn-mute-hud" class="icon-btn" type="button" aria-label="Toggle sound">Sound: On</button>
+    <button id="btn-pause" class="icon-btn" type="button" aria-label="Pause game">Pause</button>
+  </div>
+</div>
+<div id="hud-toast" class="hud-toast" aria-hidden="true"></div>
+<div id="pops" class="pops" aria-hidden="true"></div>
+<div id="sr-status" class="sr-only" role="status" aria-live="polite"></div>
+
+<!-- Foundry controls: discrete taps only, never holds -->
+<div id="controls" class="hidden" aria-label="Foundry controls">
+  <div class="ctl-group">
+    <span class="ctl-label">PIECE</span>
+    <div class="ctl-row">
+      <button id="btn-piece-domino" class="piece-btn selected" type="button" aria-label="Select domino piece">DOMINO</button>
+      <button id="btn-piece-splitter" class="piece-btn locked" type="button" aria-label="Locked piece" disabled>?</button>
+      <button id="btn-piece-heavy" class="piece-btn locked" type="button" aria-label="Locked piece" disabled>?</button>
+      <button id="btn-piece-floater" class="piece-btn locked" type="button" aria-label="Locked piece" disabled>?</button>
+    </div>
+  </div>
+  <div class="ctl-group">
+    <span class="ctl-label">EDIT</span>
+    <div class="ctl-row">
+      <button id="btn-rotate" class="ctl-btn" type="button" aria-label="Rotate ghost or piece at cursor (R)">ROTATE</button>
+      <button id="btn-remove" class="ctl-btn" type="button" aria-label="Toggle remove mode (X removes at cursor)">REMOVE</button>
+      <button id="btn-reset" class="ctl-btn" type="button" aria-label="Stand all pieces back up (placements stay)">RESET</button>
+    </div>
+  </div>
+  <button id="btn-topple" class="topple-btn" type="button" aria-label="Topple the chain (T)">TOPPLE</button>
+</div>
+
+<!-- Main menu -->
+<div id="menu" class="overlay">
+  <div class="panel panel-menu">
+    <h1>TIDEBOUND FOUNDRY</h1>
+    <p class="tagline">A flooded brass foundry, a floor of stone and water, and a row of silent bells. Place your dominoes, mind the water, then TOPPLE — the hammer falls and the chain must ring every bell.</p>
+    <p id="webgl-error" class="webgl-error hidden">3D graphics couldn't start in this browser — Tidebound Foundry needs WebGL. Try a recent Chrome, Edge or Firefox on a device with graphics support.</p>
+    <div class="menu-col menu-actions">
+      <button id="btn-play" class="btn primary" type="button">Play</button>
+      <button id="btn-chambers" class="btn" type="button">Chambers</button>
+      <button id="btn-howto" class="btn" type="button">How to Play</button>
+      <button id="btn-settings" class="btn" type="button">Settings</button>
+      <button id="btn-mute-menu" class="btn small" type="button">Sound: On</button>
+      <p id="menu-best" class="menu-best"></p>
+      <p id="menu-hint" class="menu-best"></p>
+    </div>
+    <div class="menu-col menu-setup">
+      <div id="chamber-select" class="track-select" aria-label="Chamber select"></div>
+      <p id="chamber-hint" class="set-hint"></p>
+    </div>
+  </div>
+</div>
+
+<!-- Chamber select -->
+<div id="chambers" class="overlay hidden">
+  <div class="panel">
+    <h2>Chambers</h2>
+    <div id="chamber-grid" class="track-select" aria-label="All chambers"></div>
+    <p id="chambers-hint" class="set-hint"></p>
+    <button id="btn-chambers-back" class="btn primary" type="button">Back to Menu</button>
+  </div>
+</div>
+
+<!-- How to play -->
+<div id="howto" class="overlay hidden">
+  <div class="panel">
+    <h2>How to Play</h2>
+    <ul class="howto-list">
+      <li><strong>Click a cell</strong> to place the selected piece there (or move the brass cursor with arrows / WASD and press Space). The ghost shows where the piece will sit and which way it faces.</li>
+      <li><strong>ROTATE</strong> (button or R) turns the ghost — or the piece under the cursor — 90°. <strong>REMOVE</strong> mode, right-click, or X takes a piece back. Pieces are limited by the chamber <strong>budget</strong>.</li>
+      <li>Tap <strong>TOPPLE</strong> (or T): the starter hammer falls, and each domino knocks the next cell in its facing direction. <strong>Bells ring</strong> when struck and the chain passes through them. Ring <strong>every bell</strong> in one topple to clear the chamber.</li>
+      <li><strong>Water:</strong> a domino struck while standing on a flooded cell <strong>sinks</strong> and the chain dies. Route around the water. Iron blocks stop the chain dead.</li>
+      <li><strong>RESET</strong> stands every piece back up (placements stay) so you can edit and topple again — failure is cheap. There is <strong>no chain preview</strong>: reading the topple is the skill.</li>
+      <li>Score: 1000 for the clear, 500 per bell, 100 per unused piece, plus a time bonus. Best score and rank (S/A/B) are saved per chamber; clearing unlocks the next. The <strong>?</strong> slots in the piece tray are special pieces the foundry hasn't cast yet.</li>
+    </ul>
+    <h3>Controls</h3>
+    <ul class="howto-list">
+      <li>Mouse / touch: click a cell to place &middot; right-click removes</li>
+      <li>Arrows / WASD: move cursor &middot; Space / Enter: place &middot; R: rotate &middot; X: remove &middot; T: topple</li>
+      <li>P: pause &middot; M: mute &middot; Esc closes a panel</li>
+    </ul>
+    <button id="btn-howto-close" class="btn primary" type="button">Got it</button>
+  </div>
+</div>
+
+<!-- Settings -->
+<div id="settings" class="overlay hidden">
+  <div class="panel">
+    <h2>Settings</h2>
+    <label class="slider-row">Volume
+      <input id="volume-range" type="range" min="0" max="100" value="60" aria-label="Volume">
+      <span id="volume-value">60%</span>
+    </label>
+    <label class="slider-row">Screen shake
+      <input id="shake-range" type="range" min="0" max="100" value="100" aria-label="Screen shake strength">
+      <span id="shake-value">100%</span>
+    </label>
+    <label class="toggle-row">Music
+      <input id="music-toggle" type="checkbox" checked aria-label="Music on or off">
+    </label>
+    <label class="toggle-row">Sound effects
+      <input id="sfx-toggle" type="checkbox" checked aria-label="Sound effects on or off">
+    </label>
+    <label class="toggle-row">Reduce flashing
+      <input id="reduce-flashing" type="checkbox" aria-label="Reduce flashing — no bright flashes">
+    </label>
+    <label class="slider-row">Text size
+      <select id="text-size-select" aria-label="Text size">
+        <option value="normal">Normal</option>
+        <option value="large">Large</option>
+        <option value="xlarge">Extra large</option>
+      </select>
+    </label>
+    <label class="toggle-row">High contrast
+      <input id="high-contrast-toggle" type="checkbox" aria-label="High contrast — brighter text and panels">
+    </label>
+    <p id="perf-line" class="perf-line">Performance: —</p>
+    <button id="btn-settings-close" class="btn primary" type="button">Back to Menu</button>
+  </div>
+</div>
+
+<!-- Chamber complete -->
+<div id="complete" class="overlay hidden">
+  <div class="panel">
+    <h2 id="complete-title">Chamber Cleared</h2>
+    <p id="complete-score" class="big-score">Score 0</p>
+    <p id="complete-parts"></p>
+    <p id="complete-detail"></p>
+    <p id="complete-best" class="complete-best"></p>
+    <p id="complete-rank" class="complete-best"></p>
+    <p id="complete-rank-hint" class="complete-best rank-hint"></p>
+    <button id="btn-next" class="btn primary" type="button">Next Chamber</button>
+    <button id="btn-replay" class="btn" type="button">Play Again</button>
+    <button id="btn-menu-complete" class="btn" type="button">Main Menu</button>
+  </div>
+</div>
+
+<!-- Pause -->
+<div id="pause" class="overlay hidden">
+  <div class="panel">
+    <h2>Paused</h2>
+    <button id="btn-resume" class="btn primary" type="button">Resume</button>
+    <button id="btn-restart" class="btn" type="button">Restart Chamber</button>
+    <button id="btn-quit" class="btn" type="button">Quit to Menu</button>
+    <label class="slider-row">Screen shake
+      <input id="shake-range-pause" type="range" min="0" max="100" value="100" aria-label="Screen shake strength">
+      <span id="shake-value-pause">100%</span>
+    </label>
+    <button id="btn-mute-pause" class="btn small" type="button">Sound: On</button>
+  </div>
+</div>
+
+<script type="module" src="game.js"></script>
+</body>
+</html>
