@@ -1,8 +1,8 @@
-// Tidebound Foundry v0.1.0 — bot harness (anti-slop gates).
+// Tidebound Foundry v0.2.0 — bot harness (anti-slop gates).
 // Run: node tests/bot.js
 //
 // Gates:
-//  - Solver (Dijkstra over chain-head states) clears all 3 chambers
+//  - Solver (Dijkstra over chain-head states) clears all 12 chambers
 //    in exactly par pieces, replayed through the public
 //    placePiece/rotatePiece/topple inputs — placement + rotation is
 //    provably the skill.
@@ -10,7 +10,7 @@
 //    random cells/facings, 50 seeds per chamber) clears 0/50 on
 //    every chamber: flailing is not routing.
 //  - Straight-line spam (fill the hammer's row facing one direction)
-//    clears the teaching chamber 1 but FAILS chambers 2-3: one
+//    clears the teaching chamber 1 but FAILS chambers 2-12: one
 //    strategy cannot ring a bell around a bend or across water.
 //  - No-input bot (topple with nothing placed / never topple) never
 //    clears.

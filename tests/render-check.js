@@ -1,10 +1,10 @@
-// Tidebound Foundry v0.1.0 — headless browser render check.
+// Tidebound Foundry v0.2.0 — headless browser render check.
 // Serves the game dir over local HTTP, loads it in a headless browser,
-// and asserts the M1 build by hook and by eye:
+// and asserts the M2 build by hook and by eye:
 //   - the menu renders over a LIVE 3D demo (a solver chain places +
 //     topples behind the menu), with no version/engine text anywhere
-//     the player can see, one clear primary Play action, 3 chamber
-//     cards (1 unlocked, 2-3 locked on a fresh save)
+//     the player can see, one clear primary Play action, 12 chamber
+//     cards (1 unlocked, 2-12 locked on a fresh save)
 //   - Play starts chamber 1 with the HUD + controls; placing via
 //     REAL canvas clicks (projected cell coordinates), rotating via
 //     the real ROTATE button, and toppling via the real TOPPLE
@@ -17,7 +17,7 @@
 //     counters), music runs after Play, feel returns to rest
 //   - pause focuses Resume; Enter resumes
 //   - ?chamber=3 jumps straight into High Water (water visible);
-//     ?unlock=1 unlocks every chamber card
+//     ?chamber=12 jumps into Grand Casting; ?unlock=1 unlocks every card
 //   - shake/flash/music toggles work; the FPS guard steps the DPR
 //     cap down on a 2x-DPI page
 //   - portrait layout fits with the HUD visible
@@ -145,7 +145,7 @@ try {
   const page = await newPage(context, 'menu');
   await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'domcontentloaded', timeout: 30000 });
   await page.waitForFunction(() => window.__foundry, null, { timeout: 30000 });
-  check('hook version is 0.1.0', await page.evaluate(() => window.__foundry.version === '0.1.0'),
+  check('hook version is 0.2.0', await page.evaluate(() => window.__foundry.version === '0.2.0'),
     await page.evaluate(() => window.__foundry.version));
   await page.waitForTimeout(1500);
   const menuText = await page.evaluate(() => document.body.innerText);
@@ -161,10 +161,11 @@ try {
     await page.evaluate(() => document.getElementById('btn-play').textContent + ' / ' + document.getElementById('menu-hint').textContent));
   check('no version text on the player-facing menu', !/v0\.\d+\.\d+|0\.\d+\.\d+/.test(menuText), menuText.slice(0, 200));
   check('no engine text on the player-facing menu', !/three\.js|canvas 2d|webgl/i.test(menuText));
-  check('menu lists 3 chambers', await page.evaluate(() => window.__foundry.chambers().length === 3));
-  check('chamber pars are 6/6/11 with budgets par+3/par+2/par+2', await page.evaluate(() => {
+  check('menu lists 12 chambers', await page.evaluate(() => window.__foundry.chambers().length === 12));
+  check('chamber pars strictly increase 6,8,10..19 with budgets par+3 then par+2', await page.evaluate(() => {
     const cs = window.__foundry.chambers();
-    return cs.map((c) => c.par).join(',') === '6,6,11' && cs.map((c) => c.budget - c.par).join(',') === '3,2,2';
+    return cs.map((c) => c.par).join(',') === '6,8,10,11,12,13,14,15,16,17,18,19' &&
+      cs.map((c) => c.budget - c.par).join(',') === '3,2,2,2,2,2,2,2,2,2,2,2';
   }), await page.evaluate(() => JSON.stringify(window.__foundry.chambers().map((c) => [c.par, c.budget]))));
   const demo1 = await page.evaluate(() => window.__foundry.info());
   check('live demo exists behind the menu', demo1.phase === 'menu', JSON.stringify(demo1));
@@ -181,8 +182,8 @@ try {
   // --- chamber select ---------------------------------------------------------
   await page.click('#btn-chambers');
   await page.waitForFunction(() => !document.getElementById('chambers').classList.contains('hidden'), null, { timeout: 5000 });
-  check('chamber select shows 3 chamber cards', await page.evaluate(() => document.querySelectorAll('#chamber-grid .track-card').length === 3));
-  check('chamber 1 unlocked, chambers 2-3 locked on a fresh save', await page.evaluate(() => {
+  check('chamber select shows 12 chamber cards', await page.evaluate(() => document.querySelectorAll('#chamber-grid .track-card').length === 12));
+  check('chamber 1 unlocked, chambers 2-12 locked on a fresh save', await page.evaluate(() => {
     const cards = [...document.querySelectorAll('#chamber-grid .track-card')];
     return !cards[0].disabled && cards.slice(1).every((c) => c.disabled);
   }));
@@ -334,9 +335,9 @@ try {
   check('chamber 3 HUD names High Water', await page2.evaluate(() =>
     document.getElementById('hud-chamber').textContent.includes('High Water')),
     await page2.evaluate(() => document.getElementById('hud-chamber').textContent));
-  check('chamber 3 has 2 bells and a 13-piece budget', await page2.evaluate(() => {
+  check('chamber 3 has 2 bells and a 12-piece budget', await page2.evaluate(() => {
     const i = window.__foundry.info();
-    return i.bellsTotal === 2 && i.budget === 13;
+    return i.bellsTotal === 2 && i.budget === 12;
   }), await page2.evaluate(() => JSON.stringify(window.__foundry.info())));
   check('chamber 3 water is visible on the floor', await page2.evaluate(() => window.__foundry.feel().waterVisible === 4),
     await page2.evaluate(() => String(window.__foundry.feel().waterVisible)));
@@ -380,7 +381,29 @@ try {
   await pageU.waitForFunction(() => window.__foundry, null, { timeout: 30000 });
   check('?unlock=1 unlocks every chamber card', await pageU.evaluate(() =>
     [...document.querySelectorAll('#chamber-select .track-card')].every((c) => !c.disabled)));
+  check('?unlock=1 shows 12 cards', await pageU.evaluate(() =>
+    document.querySelectorAll('#chamber-select .track-card').length === 12));
   await contextU.close();
+
+  // --- late chamber deep-link (M2 spread: chamber 12) ------------------------------
+  const contextL = await browser.newContext({ viewport: { width: 1280, height: 720 }, timezoneId: 'Asia/Bangkok' });
+  const pageL = await newPage(contextL, 'late');
+  await pageL.goto(`http://127.0.0.1:${port}/?chamber=12`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+  await pageL.waitForFunction(() => window.__foundry && window.__foundry.state.phase === 'playing', null, { timeout: 30000 });
+  check('?chamber=12 jumps straight into chamber 12', await pageL.evaluate(() => window.__foundry.state.chamberId === 12));
+  check('chamber 12 HUD names Grand Casting', await pageL.evaluate(() =>
+    document.getElementById('hud-chamber').textContent.includes('Grand Casting')),
+    await pageL.evaluate(() => document.getElementById('hud-chamber').textContent));
+  check('chamber 12 has 3 bells, 21-piece budget, par-19 solution', await pageL.evaluate(() => {
+    const i = window.__foundry.info();
+    return i.bellsTotal === 3 && i.budget === 21 && window.__foundry.solution(12).length === 19;
+  }), await pageL.evaluate(() => JSON.stringify(window.__foundry.info())));
+  check('chamber 12 water + iron render (2 water cells)', await pageL.evaluate(() =>
+    window.__foundry.feel().waterVisible === 2 && window.__foundry.feel().bellsVisible === 3),
+    await pageL.evaluate(() => JSON.stringify(window.__foundry.feel())));
+  await pageL.screenshot({ timeout: 120000, path: path.join(SHOTS_DIR, 'chamber12-1280x720.png') });
+  console.log('render-check: chamber 12 shot captured');
+  await contextL.close();
 
   // --- toggles + FPS guard -------------------------------------------------------
   const contextG = await browser.newContext({ viewport: { width: 1280, height: 720 }, timezoneId: 'Asia/Bangkok' });

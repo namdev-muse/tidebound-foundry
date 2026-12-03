@@ -1,4 +1,4 @@
-// Tidebound Foundry v0.1.0 — smoke tests for the pure sim (physics.js).
+// Tidebound Foundry v0.2.0 — smoke tests for the pure sim (physics.js).
 // Run: node tests/smoke.js
 import {
   VERSION, GRID_W, GRID_D, CELL, DIRS, DIR_ORDER, rotateDir, cellKey,
@@ -26,9 +26,9 @@ function pieceMap(list) {
 }
 
 console.log('smoke: Tidebound Foundry ' + VERSION);
-check('version is 0.1.0', VERSION === '0.1.0', VERSION);
-check('3 chambers defined', CHAMBERS.length === 3);
-check('chamber ids run 1..3 in order', CHAMBERS.every((c, i) => c.id === i + 1),
+check('version is 0.2.0', VERSION === '0.2.0', VERSION);
+check('12 chambers defined', CHAMBERS.length === 12);
+check('chamber ids run 1..12 in order', CHAMBERS.every((c, i) => c.id === i + 1),
   CHAMBERS.map((c) => c.id).join(','));
 check('chamber names are distinct', new Set(CHAMBERS.map((c) => c.name)).size === CHAMBERS.length);
 check('chamber accents are distinct', new Set(CHAMBERS.map((c) => c.accent)).size === CHAMBERS.length);
@@ -38,10 +38,19 @@ check('budgets are par+2 or par+3', CHAMBERS.every((c) => c.budget === c.par + 2
 check('every par is > 1 (no one-piece chamber)', CHAMBERS.every((c) => c.par > 1));
 check('chamber 1 has 1 bell, chambers 2-3 have 2',
   CHAMBERS[0].bells.length === 1 && CHAMBERS[1].bells.length === 2 && CHAMBERS[2].bells.length === 2);
+check('solver pars strictly increase 6,8,10,11,12,13,14,15,16,17,18,19 (no cliff)',
+  CHAMBERS.map((c) => c.par).join(',') === '6,8,10,11,12,13,14,15,16,17,18,19' &&
+  CHAMBERS.every((c, i) => i === 0 || c.par > CHAMBERS[i - 1].par) &&
+  CHAMBERS.every((c, i) => i === 0 || c.par - CHAMBERS[i - 1].par <= 2),
+  CHAMBERS.map((c) => c.par).join(','));
+check('every chamber has 1-3 bells', CHAMBERS.every((c) => c.bells.length >= 1 && c.bells.length <= 3));
 check('chamber 1 has no water (teaching chamber)',
   !CHAMBERS[0].grid.join('').includes(CELL.WATER));
 check('chamber 3 has a water strip', CHAMBERS[2].grid.join('').includes(CELL.WATER));
 check('chamber 2 has iron blocks', CHAMBERS[1].grid.join('').includes(CELL.IRON));
+check('M4 seeds planted: water chambers 3,6,8,11,12 + junction chambers 10,12',
+  [3, 6, 8, 11, 12].every((id) => CHAMBERS[id - 1].grid.join('').includes(CELL.WATER)) &&
+  CHAMBERS[9].bells.length === 3 && CHAMBERS[11].bells.length === 3);
 
 for (const c of CHAMBERS) {
   check(`chamber ${c.id} ${c.name}: grid rows are ${GRID_D} x ${GRID_W}`,
@@ -97,7 +106,7 @@ check('DIRS are unit vectors', DIR_ORDER.every((d) => Math.abs(DIRS[d].x) + Math
   check('place out of bounds is denied (oob)', placePiece(sim, 99, 0) === 'oob');
   check('place with a bad type is denied (badtype)', placePiece(sim, 3, 4, 'nuke') === 'badtype');
   check('place with a bad dir is denied (baddir)', placePiece(sim, 3, 4, 'domino', 'Q') === 'baddir');
-  check('special pieces are locked in M1 (locked)',
+  check('special pieces are locked until M4 (locked)',
     placePiece(sim, 3, 4, 'splitter') === 'locked' && placePiece(sim, 3, 4, 'heavy') === 'locked' &&
     placePiece(sim, 3, 4, 'floater') === 'locked');
   check('denials push denied events', sim.events.filter((e) => e.type === 'denied').length >= 7);
@@ -156,17 +165,18 @@ check('DIRS are unit vectors', DIR_ORDER.every((d) => Math.abs(DIRS[d].x) + Math
   check('no-input chain rings nothing', !none.cleared && none.rung.length === 0 && none.events.length === 2);
 }
 {
-  // Chamber 2: bell pass-through + the bend.
+  // Chamber 2: bell pass-through + the bend (M2: bend at x=8, par 8).
   const c = CHAMBERS[1];
   const path = [
     { x: 2, z: 4, dir: 'E' }, { x: 3, z: 4, dir: 'E' }, { x: 4, z: 4, dir: 'E' },
-    { x: 6, z: 4, dir: 'S' }, { x: 6, z: 5, dir: 'S' }, { x: 6, z: 6, dir: 'S' },
+    { x: 6, z: 4, dir: 'E' }, { x: 7, z: 4, dir: 'E' },
+    { x: 8, z: 4, dir: 'S' }, { x: 8, z: 5, dir: 'S' }, { x: 8, z: 6, dir: 'S' },
   ];
   const res = simulateChain(c, pieceMap(path));
   check('L-path rings both bells (pass-through + bend)', res.cleared && res.rung.length === 2);
   check('bell A rings before the bend piece falls',
     res.events.findIndex((e) => e.type === 'ring' && e.index === 0) <
-    res.events.findIndex((e) => e.type === 'fall' && e.x === 6 && e.z === 4));
+    res.events.findIndex((e) => e.type === 'fall' && e.x === 8 && e.z === 4));
   // Without the bend piece the chain dies right after bell A.
   const noBend = simulateChain(c, pieceMap(path.slice(0, 3)));
   check('bell pass-through continues past the bell (stop is beyond it)',
@@ -191,10 +201,10 @@ check('DIRS are unit vectors', DIR_ORDER.every((d) => Math.abs(DIRS[d].x) + Math
   const gap = simulateChain(c, pieceMap([2, 3, 4, 5].map((x) => ({ x, z: 4, dir: 'E' }))));
   check('falling toward an empty water cell stops the chain (water)',
     gap.events.some((e) => e.type === 'stop' && e.reason === 'water'));
-  // Floater on water works.
+  // Floater on water works (M2: bells adjacent at x=8,9 past the strip).
   const floated = simulateChain(c, pieceMap([
     { x: 2, z: 4, dir: 'E' }, { x: 3, z: 4, dir: 'E' }, { x: 4, z: 4, dir: 'E' }, { x: 5, z: 4, dir: 'E' },
-    { x: 6, z: 4, dir: 'E', type: 'floater' }, { x: 7, z: 4, dir: 'E' }, { x: 9, z: 4, dir: 'E' },
+    { x: 6, z: 4, dir: 'E', type: 'floater' }, { x: 7, z: 4, dir: 'E' },
   ]));
   check('a floater on water falls normally and rings both bells',
     floated.cleared && floated.events.some((e) => e.type === 'fall' && e.piece === 'floater'));
@@ -202,7 +212,7 @@ check('DIRS are unit vectors', DIR_ORDER.every((d) => Math.abs(DIRS[d].x) + Math
     simulateChain(CHAMBERS[0], pieceMap([2, 3, 4, 5, 6, 7].map((x) => ({ x, z: 4, dir: 'E', type: 'floater' })))).cleared);
 }
 {
-  // Specials (sim-only in M1): heavy jumps one cell; splitter fires three ways.
+  // Specials (sim-only until M4): heavy jumps one cell; splitter fires three ways.
   const c = CHAMBERS[0];
   const heavy = simulateChain(c, pieceMap([
     { x: 2, z: 4, dir: 'E', type: 'heavy' }, { x: 4, z: 4, dir: 'E' }, { x: 5, z: 4, dir: 'E' },
@@ -214,7 +224,8 @@ check('DIRS are unit vectors', DIR_ORDER.every((d) => Math.abs(DIRS[d].x) + Math
   // the jumped-over cell and must NOT ring; bell B still rings.
   const heavyBell = simulateChain(CHAMBERS[1], pieceMap([
     { x: 2, z: 4, dir: 'E' }, { x: 3, z: 4, dir: 'E' }, { x: 4, z: 4, dir: 'E', type: 'heavy' },
-    { x: 6, z: 4, dir: 'S' }, { x: 6, z: 5, dir: 'S' }, { x: 6, z: 6, dir: 'S' },
+    { x: 6, z: 4, dir: 'E' }, { x: 7, z: 4, dir: 'E' },
+    { x: 8, z: 4, dir: 'S' }, { x: 8, z: 5, dir: 'S' }, { x: 8, z: 6, dir: 'S' },
   ]));
   check('heavy jumping OVER a bell does not ring it',
     !heavyBell.events.some((e) => e.type === 'ring' && e.index === 0) &&
@@ -345,7 +356,7 @@ check('DIRS are unit vectors', DIR_ORDER.every((d) => Math.abs(DIRS[d].x) + Math
   check('save round-trips through JSON', rt.best[1].score === 3000 && rt.unlocked === 2 && rt.best[1].rank === 'A');
   check('parseSave survives garbage', parseSave('not json').unlocked === 1);
   check('parseSave tolerates a missing settings block', parseSave('{"unlocked":2}').settings.volume === 60);
-  check('parseSave clamps unlocked to the chamber count', parseSave('{"unlocked":99}').unlocked === 3);
+  check('parseSave clamps unlocked to the chamber count', parseSave('{"unlocked":99}').unlocked === 12);
 }
 
 // --- feedback bundles ------------------------------------------------------------------

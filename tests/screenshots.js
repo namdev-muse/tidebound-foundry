@@ -1,7 +1,7 @@
-// Tidebound Foundry v0.1.0 — size sweep screenshots.
+// Tidebound Foundry v0.2.0 — size sweep screenshots.
 // Serves the game dir over local HTTP and captures the menu + gameplay
-// at 1280x720, 2560x1080 and 1080x2340 (portrait), plus chamber-3
-// framing and a fail-state (chain sinking in water) shot. Inspect
+// at 1280x720, 2560x1080 and 1080x2340 (portrait), plus chamber-3,
+// chamber-12 (late-game) framing and a fail-state (chain sinking in water) shot. Inspect
 // every shot by eye: no clipped or overlapping elements, no cut-off
 // text, HUD fits, dominoes/bells/water legible. The 1280x720 menu +
 // gameplay shots are also copied to docs/screenshots/ for the README.
@@ -138,6 +138,22 @@ try {
     await page.waitForTimeout(900);
     await page.screenshot({ path: path.join(SHOTS_DIR, 'chamber3-1280x720.png'), timeout: 120000 });
     console.log('screenshots: chamber3-1280x720.png saved');
+    await context.close();
+  }
+  // Chamber-12 framing shot (Grand Casting — late-game spread evidence).
+  {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, timezoneId: 'Asia/Bangkok', hasTouch: true });
+    const page = await context.newPage();
+    page.on('console', (msg) => { if (msg.type() === 'error') errors.push('chamber12 console: ' + msg.text()); });
+    page.on('pageerror', (err) => errors.push('chamber12 pageerror: ' + String(err)));
+    await page.route(THREE_URL, (route) => route.fulfill({ path: cached }));
+    await page.goto(`http://127.0.0.1:${port}/?chamber=12`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+    await page.waitForFunction(() => window.__foundry && window.__foundry.state.phase === 'playing', null, { timeout: 30000 });
+    await page.evaluate(() => window.__foundry.autopilot(true));
+    await page.waitForFunction(() => window.__foundry.info().animating === true, null, { timeout: 60000 }).catch(() => {});
+    await page.waitForTimeout(900);
+    await page.screenshot({ path: path.join(SHOTS_DIR, 'chamber12-1280x720.png'), timeout: 120000 });
+    console.log('screenshots: chamber12-1280x720.png saved');
     await context.close();
   }
   // Fail-state shot: a straight line into the water sinks mid-chain.
