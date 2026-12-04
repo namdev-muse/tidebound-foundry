@@ -2,7 +2,7 @@
 
 A 3D domino-chain puzzle built with Three.js, set in a flooded brass foundry at lamplight. Tap-place brass dominoes on a floor of stone and water within a piece budget, rotate them in discrete 90° taps, then tap TOPPLE: the starter hammer falls, the chain runs cell by cell, and every cast-bronze bell in the chamber must ring in one topple. Placement + rotation is the skill.
 
-**Status: v0.5.0 — M5 graphics/menu max-out (PEAK pass), live.** Play at https://namdev-muse.github.io/tidebound-foundry/ — 12 hand-crafted chambers with solver-certified pars strictly increasing 6→19, a deterministic chain sim, the water-sink and bell pass-through rules, and a **salvage economy**: rung bells pay brass salvage, spent at the Workbench on special pieces (Floater stands on water, Heavy jumps two cells and knocks through water, Splitter falls three ways) with real allocation tradeoffs. Chambers 8–12 are budgeted below domino par, so domino-only play provably cannot clear them — the economy decides the late game. A salvage cog pile and a rack of owned specials sit on the workbench bench in the world. Plus: a full feedback tier per event, chain ripples, swinging bells, generative music that lifts as bells ring, a live animated menu, and a custom stamped-brass UI kit. M5 adds the PEAK presentation pass: selective bloom on the lamplight and bell glints only, a layered foundry world (foreground crates/barrels, a flickering forge furnace, pipe runs, pillars, puddles, drifting mist, far drowned-daylight windows), authored castings (plinth + rivets + verdigris patina on the dominoes, crown loops and sound bows on the bells, a riveted striking face on the hammer), and a showpiece menu with a shimmering stamped title, staggered plate entrances and hand-drawn piece icons.
+**Status: v1.0.0 — release, live.** Play at https://namdev-muse.github.io/tidebound-foundry/ — 12 hand-crafted chambers with solver-certified pars strictly increasing 6→19, a deterministic chain sim, the water-sink and bell pass-through rules, and a **salvage economy**: rung bells pay brass salvage, spent at the Workbench on special pieces (Floater stands on water, Heavy jumps two cells and knocks through water, Splitter falls three ways) with real allocation tradeoffs. Chambers 8–12 are budgeted below domino par, so domino-only play provably cannot clear them — the economy decides the late game. A salvage cog pile and a rack of owned specials sit on the workbench bench in the world. Plus: a full feedback tier per event, chain ripples, swinging bells, generative music that lifts as bells ring, a live animated menu, and a custom stamped-brass UI kit. M5 adds the PEAK presentation pass: selective bloom on the lamplight and bell glints only, a layered foundry world (foreground crates/barrels, a flickering forge furnace, pipe runs, pillars, puddles, drifting mist, far drowned-daylight windows), authored castings (plinth + rivets + verdigris patina on the dominoes, crown loops and sound bows on the bells, a riveted striking face on the hammer), and a showpiece menu with a shimmering stamped title, staggered plate entrances and hand-drawn piece icons.
 
 ![Menu](docs/screenshots/menu-1280x720.png)
 ![Gameplay](docs/screenshots/gameplay-1280x720.png)
@@ -68,7 +68,7 @@ npm run smoke       # sim rules: chain propagation, bell pass-through, water
                     # sink, splitter/heavy/floater, budget denials, score/
                     # rank/save, par certification, M3 feedback bundles,
                     # M4 economy (salvage/stock/unlocks/water modifiers),
-                    # version 0.5.0
+                    # version 1.0.0
 npm run bot         # anti-slop gates: solver clears chambers 1-7 in par;
                     # domino-only cannot fit 8-12 (M4 gate); decision bot
                     # earns/buys/clears all 12 solvent; random + random-
@@ -88,9 +88,11 @@ npm run serve         # local server on port 8952
 - `?chamber=N` jumps straight into chamber N; `?unlock=1` unlocks all chambers; `?seed=N` fixes the run seed.
 - `window.__foundry` exposes `version`, `state`, `chambers()`, `solution(n)`, `startChamber(n)`, `placeAt(x,z)`, `rotateAt(x,z)`, `removeAt(x,z)`, `topple()`, `reset()`, `autopilot(on)`, `info()`, `feel()`, `audio()`, `fps()`, `cellScreen(x,z)` for tests and playtests.
 
-## Known issues (v0.5.0)
+## Known issues (v1.0.0)
 
-- **M5 PEAK pass.** Graphics/menu max-out is in (selective bloom, layered world, authored castings, showpiece menu). The v1.0.0 release gate (M6) still requires the visual scorecard at no category below 2 / average ≥ 2.5 plus a final FUN playthrough — see the milestone log for the scored evidence.
+- **Release build.** The M5 PEAK pass (selective bloom, layered world, authored castings, showpiece menu) scored 2.7 average with no category below 2 — v1.0.0 is the M5 playtested build with release hygiene only (version bump, docs, screenshots); no gameplay, feel or UI code changed from v0.5.0. See the milestone log for the scored evidence and the final live playthrough verdict.
+- **N/S chevron occlusion.** On some camera angles the north/south facing chevrons on placed pieces can be partly occluded by the piece in front — readable in playtests, noted as a non-blocking nit.
+- **Software-rendered test browsers run slowly** (~3fps under swiftshader); the FPS guard sheds bloom → render scale → shadows to compensate. Real-GPU play is unaffected.
 - **Late budgets are tight by design.** Chambers 8–12 cannot be cleared with dominoes alone; if you reach them without salvage, replay earlier chambers (⚙10/bell) or chase better ranks (rank bonus) to afford the castings.
 - **Portrait framing.** On tall phone aspect ratios the 12-wide floor fits the width, leaving vertical bands above/below — a geometry limit of fitting a wide floor in a narrow viewport.
 

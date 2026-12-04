@@ -1,4 +1,4 @@
-// Tidebound Foundry v0.5.0 — Three.js presentation layer (M5 PEAK pass).
+// Tidebound Foundry v1.0.0 — Three.js presentation layer (M5 PEAK pass).
 // Pure sim lives in physics.js (no DOM, no Three.js). This file owns
 // rendering, input, audio, game feel and the screen stack.
 //
