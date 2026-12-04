@@ -1,4 +1,4 @@
-// Tidebound Foundry v0.2.0 — smoke tests for the pure sim (physics.js).
+// Tidebound Foundry v0.3.0 — smoke tests for the pure sim (physics.js).
 // Run: node tests/smoke.js
 import {
   VERSION, GRID_W, GRID_D, CELL, DIRS, DIR_ORDER, rotateDir, cellKey,
@@ -26,7 +26,7 @@ function pieceMap(list) {
 }
 
 console.log('smoke: Tidebound Foundry ' + VERSION);
-check('version is 0.2.0', VERSION === '0.2.0', VERSION);
+check('version is 0.3.0', VERSION === '0.3.0', VERSION);
 check('12 chambers defined', CHAMBERS.length === 12);
 check('chamber ids run 1..12 in order', CHAMBERS.every((c, i) => c.id === i + 1),
   CHAMBERS.map((c) => c.id).join(','));
@@ -359,10 +359,26 @@ check('DIRS are unit vectors', DIR_ORDER.every((d) => Math.abs(DIRS[d].x) + Math
   check('parseSave clamps unlocked to the chamber count', parseSave('{"unlocked":99}').unlocked === 12);
 }
 
-// --- feedback bundles ------------------------------------------------------------------
+// --- feedback bundles (M3 feel pass) -----------------------------------------------------
 {
-  const EVENTS = ['place', 'rotate', 'remove', 'reset', 'topple', 'fall', 'ring', 'sink', 'stop', 'clear', 'chainend', 'denied'];
-  check('feedback bundles cover every event', EVENTS.every((k) => FEEDBACK[k]));
+  const EVENTS = ['place', 'rotate', 'remove', 'reset', 'topple', 'fall', 'ring', 'sink', 'stop', 'clear', 'chainend', 'denied', 'budget', 'waterplace'];
+  check('feedback bundles cover every event (incl. M3 budget + waterplace)', EVENTS.every((k) => FEEDBACK[k]));
+  check('M3: sink is a medium-tier bundle (water feedback strength)',
+    FEEDBACK.sink.tier === 'medium' && FEEDBACK.sink.particles >= 24 && FEEDBACK.sink.flash > 0);
+  check('M3: ring/clear/topple carry flash + heavy particles',
+    FEEDBACK.ring.flash >= 0.25 && FEEDBACK.clear.flash >= 0.5 && FEEDBACK.topple.particles >= 16);
+  check('M3: budget bundle is heavier than a plain denial',
+    FEEDBACK.budget.trauma > FEEDBACK.denied.trauma && FEEDBACK.budget.particles > FEEDBACK.denied.particles);
+  check('M3: placing on water pushes a waterplace warning event', (() => {
+    const s = startChamber(3, 1);
+    placePiece(s, 6, 4);
+    return s.events.some((e) => e.type === 'waterplace') && s.events.some((e) => e.type === 'place');
+  })());
+  check('M3: placing on dry stone pushes no waterplace event', (() => {
+    const s = startChamber(1, 1);
+    placePiece(s, 2, 4);
+    return !s.events.some((e) => e.type === 'waterplace');
+  })());
   check('feedback tiers are ordered small<medium<large',
     FEEDBACK_TIERS.small.trauma[1] < FEEDBACK_TIERS.medium.trauma[0] &&
     FEEDBACK_TIERS.medium.trauma[1] < FEEDBACK_TIERS.large.trauma[0]);

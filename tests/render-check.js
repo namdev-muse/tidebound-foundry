@@ -1,6 +1,6 @@
-// Tidebound Foundry v0.2.0 — headless browser render check.
+// Tidebound Foundry v0.3.0 — headless browser render check.
 // Serves the game dir over local HTTP, loads it in a headless browser,
-// and asserts the M2 build by hook and by eye:
+// and asserts the M3 build by hook and by eye:
 //   - the menu renders over a LIVE 3D demo (a solver chain places +
 //     topples behind the menu), with no version/engine text anywhere
 //     the player can see, one clear primary Play action, 12 chamber
@@ -15,6 +15,10 @@
 //     special piece name the reason (Tide lesson), never silence
 //   - feel bundles fire (place/rotate/topple/fall/ring/clear
 //     counters), music runs after Play, feel returns to rest
+//   - M3 feel: ghost hides on denied cells + reports water, HUD
+//     bells/pieces separated with budget states, chain ripples
+//     spawn per knock, water placement warns by name (waterplace),
+//     sink splash bundle fires, bells swing + all-rung HUD lights
 //   - pause focuses Resume; Enter resumes
 //   - ?chamber=3 jumps straight into High Water (water visible);
 //     ?chamber=12 jumps into Grand Casting; ?unlock=1 unlocks every card
@@ -145,7 +149,7 @@ try {
   const page = await newPage(context, 'menu');
   await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'domcontentloaded', timeout: 30000 });
   await page.waitForFunction(() => window.__foundry, null, { timeout: 30000 });
-  check('hook version is 0.2.0', await page.evaluate(() => window.__foundry.version === '0.2.0'),
+  check('hook version is 0.3.0', await page.evaluate(() => window.__foundry.version === '0.3.0'),
     await page.evaluate(() => window.__foundry.version));
   await page.waitForTimeout(1500);
   const menuText = await page.evaluate(() => document.body.innerText);
@@ -216,6 +220,34 @@ try {
     const f = window.__foundry.feel();
     return f.ghostVisible && f.cursorVisible;
   }), await page.evaluate(() => JSON.stringify(window.__foundry.feel())));
+  // M3 ghost discipline (M2 nit): the ghost hides on denied cells
+  // (bell/iron/hammer) instead of inviting a click it will deny,
+  // and reports water under the cursor for the teal warning tint.
+  await page.evaluate(() => window.__foundry.setCursor(8, 4));
+  await page.waitForFunction(() => {
+    const f = window.__foundry.feel();
+    return f.ghostDenied === true && f.ghostVisible === false;
+  }, null, { timeout: 30000 }).catch(() => {});
+  check('M3: ghost hides on the bell cell (denied, never invites)', await page.evaluate(() => {
+    const f = window.__foundry.feel();
+    return f.ghostDenied === true && f.ghostVisible === false && f.cursorVisible === true;
+  }), await page.evaluate(() => JSON.stringify(window.__foundry.feel())));
+  await page.evaluate(() => window.__foundry.setCursor(2, 4));
+  await page.waitForFunction(() => {
+    const f = window.__foundry.feel();
+    return f.ghostDenied === false && f.ghostVisible === true;
+  }, null, { timeout: 30000 }).catch(() => {});
+  check('M3: ghost returns on a dry placeable cell', await page.evaluate(() => {
+    const f = window.__foundry.feel();
+    return f.ghostDenied === false && f.ghostVisible === true && f.ghostOnWater === false;
+  }), await page.evaluate(() => JSON.stringify(window.__foundry.feel())));
+  check('M3: HUD bells readout is separated from pieces (no run-together)', await page.evaluate(() => {
+    const b = document.getElementById('hud-bells');
+    const p = document.getElementById('hud-pieces');
+    const br = b.getBoundingClientRect();
+    const pr = p.getBoundingClientRect();
+    return br.right <= pr.left + 1 && b.textContent.includes('Bells 0/1');
+  }), await page.evaluate(() => document.getElementById('hud-bells').textContent));
   await page.waitForTimeout(600); // let the camera settle before projecting cells
 
   // Denied by real click: the bell cell names its reason.
@@ -285,6 +317,13 @@ try {
     await page.evaluate(() => String(window.__foundry.feel().fxCounts.fall)));
   check('HUD bells readout follows (1/1)', await page.evaluate(() =>
     document.getElementById('hud-bells').textContent.includes('Bells 1/1')));
+  // M3 feel evidence: chain ripples spawn per knock/ring, the rung
+  // bell swings, and the all-rung HUD state lights.
+  check('M3: chain ripples spawned during the topple', await page.evaluate(() =>
+    window.__foundry.feel().ripplesSpawned >= 6),
+    await page.evaluate(() => String(window.__foundry.feel().ripplesSpawned)));
+  check('M3: HUD bells show the all-rung state', await page.evaluate(() =>
+    document.getElementById('hud-bells').classList.contains('all-rung')));
   await page.waitForFunction(() => window.__foundry.state.phase === 'complete', null, { timeout: 180000 });
   const final = await page.evaluate(() => window.__foundry.state.sim);
   check('real-click play clears chamber 1 in the real browser',
@@ -341,6 +380,14 @@ try {
   }), await page2.evaluate(() => JSON.stringify(window.__foundry.info())));
   check('chamber 3 water is visible on the floor', await page2.evaluate(() => window.__foundry.feel().waterVisible === 4),
     await page2.evaluate(() => String(window.__foundry.feel().waterVisible)));
+  // M3: cursor over water reports the warning state; placing there
+  // warns by name (rules feedback, not an oracle).
+  await page2.evaluate(() => window.__foundry.setCursor(6, 4));
+  await page2.waitForFunction(() => window.__foundry.feel().ghostOnWater === true, null, { timeout: 30000 }).catch(() => {});
+  check('M3: ghost reports water under the cursor', await page2.evaluate(() => {
+    const f = window.__foundry.feel();
+    return f.ghostOnWater === true && f.ghostVisible === true;
+  }), await page2.evaluate(() => JSON.stringify(window.__foundry.feel())));
   // A straight line into the water sinks (fail-state evidence).
   await page2.evaluate(() => {
     const f = window.__foundry;
@@ -348,6 +395,9 @@ try {
     for (const x of [2, 3, 4, 5, 6, 7]) f.placeAt(x, 4);
     f.topple();
   });
+  check('M3: placing on water warned by name (waterplace bundle + toast)', await page2.evaluate(() =>
+    window.__foundry.feel().fxCounts.waterplace >= 1),
+    await page2.evaluate(() => JSON.stringify(window.__foundry.feel().fxCounts)));
   await page2.waitForFunction(() => window.__foundry.feel().fxCounts.sink >= 1, null, { timeout: 30000 }).catch(() => {});
   check('a domino struck on water sinks (sink bundle fired)', await page2.evaluate(() =>
     window.__foundry.feel().fxCounts.sink >= 1 && window.__foundry.info().bellsRung === 0),
