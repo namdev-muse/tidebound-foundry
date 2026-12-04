@@ -1,4 +1,4 @@
-// Tidebound Foundry v0.4.0 — Three.js presentation layer.
+// Tidebound Foundry v0.5.0 — Three.js presentation layer (M5 PEAK pass).
 // Pure sim lives in physics.js (no DOM, no Three.js). This file owns
 // rendering, input, audio, game feel and the screen stack.
 //
@@ -7,7 +7,17 @@
 // (Tide/Cycle lessons). NO chain preview or outcome oracle of any
 // kind — the ghost shows only where a piece will sit and which way
 // it faces; the topple animation is the feedback (Orbit lesson).
+//
+// M5 PEAK pass: selective bloom (lamplight + bell glints only) via
+// EffectComposer, layered foundry world (foreground props, furnace,
+// pipes, mist, puddles), authored piece/bell/hammer detail, patina
+// materials. The FPS guard sheds bloom first, then render scale,
+// then shadows — the game never trades playability for glow.
 import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import {
   VERSION, GRID_W, GRID_D, CELL, DIRS, DIR_ORDER, rotateDir, cellKey,
   CHAMBERS, chamberById, cellAt, solveChamber,
@@ -279,6 +289,14 @@ function audioInfo() {
 let renderer = null;
 let scene = null;
 let camera = null;
+let composer = null; // M5 selective bloom chain (null = direct render)
+let bloomPass = null;
+let bloomOn = true; // FPS guard sheds bloom first
+let furnaceLight = null; // M5 flickering forge practical
+let furnaceGlow = null;
+let lampGlows = []; // additive halo sprites at the hanging lamps
+let mistPlanes = []; // drifting foundry mist (depth layering)
+let worldPropCount = 0; // backdrop props, asserted by the render check
 let chamberGroup = null;
 let pieceVisuals = new Map(); // key -> visual record
 let bellVisuals = [];
@@ -312,7 +330,7 @@ function initThree() {
   renderer.setSize(window.innerWidth, window.innerHeight);
   // PEAK render: ACES filmic tone mapping + soft shadows.
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.22;
+  renderer.toneMappingExposure = 1.32;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   $('game-container').appendChild(renderer.domElement);
@@ -333,7 +351,7 @@ function initThree() {
   // Lamplight foundry: dim teal hemisphere, one warm shadow-casting
   // key, two hanging lamp points. Environment light via PMREM from
   // a tiny warm scene (no addon dependency).
-  const hemi = new THREE.HemisphereLight(0x9fd8cc, 0x1a2e26, 0.62);
+  const hemi = new THREE.HemisphereLight(0x9fd8cc, 0x1a2e26, 0.72);
   scene.add(hemi);
   const sun = new THREE.DirectionalLight(0xffc98a, 2.0);
   sunLight = sun;
@@ -360,6 +378,27 @@ function initThree() {
     pmrem.dispose();
   } catch { /* environment light is an enhancement, never a blocker */ }
 
+  // M5 selective bloom: only the brightest practicals (lamp bulbs,
+  // bell glints, furnace mouth) cross the threshold — the brass
+  // floor itself stays crisp. Any failure falls back to a direct
+  // render; bloom is an enhancement, never a blocker.
+  try {
+    composer = new EffectComposer(renderer);
+    composer.addPass(new RenderPass(scene, camera));
+    bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(window.innerWidth, window.innerHeight),
+      0.55, // strength: a lamplight halo, not a neon wash
+      0.55, // radius
+      0.82, // threshold: only emissive practicals bloom
+    );
+    composer.addPass(bloomPass);
+    composer.addPass(new OutputPass());
+  } catch {
+    composer = null;
+    bloomPass = null;
+    bloomOn = false;
+  }
+
   buildBackdrop();
   initDust();
   chamberGroup = new THREE.Group();
@@ -374,6 +413,7 @@ function onResize() {
   if (!renderer || !camera) return;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, dprCap));
   renderer.setSize(window.innerWidth, window.innerHeight);
+  if (composer) composer.setSize(window.innerWidth, window.innerHeight);
   camera.aspect = window.innerWidth / Math.max(1, window.innerHeight);
   camera.updateProjectionMatrix();
   frameCamera();
@@ -409,6 +449,36 @@ function chamberSpanFrac() {
   const left = worldToScreen(wx(0), 0, wz(4));
   const right = worldToScreen(wx(GRID_W - 1), 0, wz(4));
   return Math.abs(right.x - left.x) / Math.max(1, window.innerWidth);
+}
+
+// ------------------------------------------------------------------ glow sprites
+// Additive radial halos that sell the lamplight bloom in stills and
+// on hardware where the FPS guard has shed the bloom pass.
+function makeGlowTexture() {
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 128;
+  const g = c.getContext('2d');
+  const grad = g.createRadialGradient(64, 64, 2, 64, 64, 62);
+  grad.addColorStop(0, 'rgba(255,214,150,0.85)');
+  grad.addColorStop(0.35, 'rgba(255,180,107,0.32)');
+  grad.addColorStop(1, 'rgba(255,180,107,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+function addGlowSprite(x, y, z, scale, opacity = 0.55) {
+  const mat = new THREE.SpriteMaterial({
+    map: cachedTex('glow', makeGlowTexture),
+    transparent: true, opacity, depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const sprite = new THREE.Sprite(mat);
+  sprite.position.set(x, y, z);
+  sprite.scale.setScalar(scale);
+  scene.add(sprite);
+  return sprite;
 }
 
 // ------------------------------------------------------------------ backdrop
@@ -455,6 +525,9 @@ function buildBackdrop() {
     const light = new THREE.PointLight(0xffb46b, 14, 16, 1.6);
     light.position.set(lx, ly, lz);
     scene.add(light);
+    // M5: halo sprite so the lamp reads as a light source in stills
+    // (and keeps reading if the FPS guard sheds the bloom pass).
+    lampGlows.push(addGlowSprite(lx, ly, lz, 2.6, 0.5));
   }
   // Loose chains hanging by the arches.
   const chainRand = mulberry32(20261204);
@@ -477,6 +550,190 @@ function buildBackdrop() {
   ground.position.set(0, -0.32, 4);
   ground.receiveShadow = true;
   scene.add(ground);
+
+  // ---- M5 layered world (foreground / midground / background) ----
+  // The scorecard's world category judges layering: props must sit
+  // between camera and floor, beside the floor, and behind it —
+  // never in the play path.
+  const woodMat = new THREE.MeshStandardMaterial({ color: 0x6e5636, roughness: 0.9, metalness: 0.05, envMapIntensity: 0.2 });
+  const brassMat = new THREE.MeshStandardMaterial({ color: 0xb08d57, roughness: 0.35, metalness: 0.85, envMapIntensity: 0.55 });
+
+  // Foreground frame: crates + barrels at the near corners, a
+  // hanging hook chain at each frame edge. They silhouette against
+  // the lit floor without ever covering a cell.
+  for (const s of [-1, 1]) {
+    const crate = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.15, 1.15), woodMat);
+    crate.position.set(s * 9.6, 0.28, -7.4);
+    crate.rotation.y = s * 0.3;
+    crate.castShadow = true; crate.receiveShadow = true;
+    scene.add(crate); worldPropCount += 1;
+    const crate2 = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.85, 0.85), woodMat);
+    crate2.position.set(s * 9.3, 1.28, -7.6);
+    crate2.rotation.y = -s * 0.45;
+    crate2.castShadow = true;
+    scene.add(crate2); worldPropCount += 1;
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 1.25, 14), woodMat);
+    barrel.position.set(s * 10.6, 0.32, -5.8);
+    barrel.castShadow = true; barrel.receiveShadow = true;
+    scene.add(barrel); worldPropCount += 1;
+    for (const by of [-0.35, 0.35]) {
+      const hoop = new THREE.Mesh(new THREE.TorusGeometry(0.57, 0.045, 6, 18), ironMat);
+      hoop.rotation.x = Math.PI / 2;
+      hoop.position.set(s * 10.6, 0.32 + by, -5.8);
+      scene.add(hoop); worldPropCount += 1;
+    }
+    const fchain = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 4.6, 6), ironMat);
+    fchain.position.set(s * 10.6, 5.4, -5.6);
+    scene.add(fchain); worldPropCount += 1;
+    const fhook = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.06, 6, 14, Math.PI * 1.4), ironMat);
+    fhook.position.set(s * 10.6, 3.05, -5.6);
+    fhook.rotation.z = s * 0.4;
+    scene.add(fhook); worldPropCount += 1;
+  }
+
+  // Midground: the forge furnace (screen-right, balancing the
+  // workbench) — a riveted iron body with an ember mouth, chimney
+  // pipe and a flickering practical light. The foundry is WORKING,
+  // not a museum.
+  const furnace = new THREE.Group();
+  furnace.position.set(-8.6, 0, 1.2);
+  furnace.rotation.y = Math.PI + 0.4; // ember mouth faces the camera
+  const fBody = new THREE.Mesh(new THREE.BoxGeometry(2.4, 2.6, 2.0), ironMat);
+  fBody.position.y = 1.3;
+  fBody.castShadow = true; fBody.receiveShadow = true;
+  furnace.add(fBody);
+  const fRoof = new THREE.Mesh(new THREE.ConeGeometry(1.7, 0.9, 4), ironMat);
+  fRoof.position.y = 3.05;
+  fRoof.rotation.y = Math.PI / 4;
+  fRoof.castShadow = true;
+  furnace.add(fRoof);
+  const fMouth = new THREE.Mesh(
+    new THREE.BoxGeometry(1.1, 0.85, 0.12),
+    new THREE.MeshStandardMaterial({ color: 0xff9a4a, emissive: 0xff7a2a, emissiveIntensity: 2.6, roughness: 0.6 }),
+  );
+  fMouth.position.set(0, 0.85, 1.02);
+  furnace.add(fMouth);
+  const fDoor = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.14, 0.1), ironMat);
+  fDoor.position.set(0, 1.38, 1.04);
+  furnace.add(fDoor);
+  const fPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 3.4, 10), ironMat);
+  fPipe.position.set(-0.7, 4.4, -0.4);
+  furnace.add(fPipe);
+  const fCoal = new THREE.Mesh(new THREE.ConeGeometry(0.85, 0.55, 10),
+    new THREE.MeshStandardMaterial({ color: 0x18181c, roughness: 1 }));
+  fCoal.position.set(1.6, 0.0, 0.9);
+  fCoal.castShadow = true;
+  furnace.add(fCoal);
+  scene.add(furnace); worldPropCount += 6;
+  furnaceLight = new THREE.PointLight(0xff8a3a, 16, 15, 1.7);
+  furnaceLight.position.set(-8.2, 1.2, 0.0);
+  scene.add(furnaceLight);
+  furnaceGlow = addGlowSprite(-8.3, 1.1, 0.1, 3.4, 0.5);
+
+  // Midground: pipe runs along both side walls + pillars flanking
+  // the floor (the foundry's plumbing and bones).
+  for (const s of [-1, 1]) {
+    for (const py of [3.1, 3.75]) {
+      const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 22, 8), ironMat);
+      pipe.rotation.x = Math.PI / 2;
+      pipe.position.set(s * 11.4, py, 2);
+      scene.add(pipe); worldPropCount += 1;
+    }
+    for (const pz of [-3.2, 4.8]) {
+      const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.85, 5.6, 0.85), stoneMat);
+      pillar.position.set(s * 7.9, 2.5, pz);
+      pillar.castShadow = true; pillar.receiveShadow = true;
+      scene.add(pillar); worldPropCount += 1;
+      const pCap = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.35, 1.15), stoneMat);
+      pCap.position.set(s * 7.9, 5.45, pz);
+      pCap.castShadow = true;
+      scene.add(pCap); worldPropCount += 1;
+      const pBase = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.4, 1.15), stoneMat);
+      pBase.position.set(s * 7.9, 0.0, pz);
+      scene.add(pBase); worldPropCount += 1;
+    }
+  }
+
+  // Puddles on the ground around the floor: mirror-smooth dark
+  // water catching the lamplight (env reflection does the work).
+  const puddleMat = new THREE.MeshStandardMaterial({
+    color: 0x0a2531, roughness: 0.05, metalness: 0.0,
+    transparent: true, opacity: 0.92, envMapIntensity: 1.6,
+  });
+  const puddleRand = mulberry32(777);
+  for (let i = 0; i < 7; i++) {
+    const r = 0.9 + puddleRand() * 1.5;
+    const puddle = new THREE.Mesh(new THREE.CircleGeometry(r, 22), puddleMat);
+    puddle.rotation.x = -Math.PI / 2;
+    const side = i % 2 === 0 ? -1 : 1;
+    puddle.position.set(side * (7.4 + puddleRand() * 2.6), -0.3, -3.5 + puddleRand() * 9);
+    puddle.scale.set(1, 0.55 + puddleRand() * 0.3, 1);
+    puddle.receiveShadow = true;
+    scene.add(puddle); worldPropCount += 1;
+  }
+
+  // Scattered loose cogs on the ground (the foundry floor is
+  // littered with its own castings).
+  const cogGeo = new THREE.CylinderGeometry(0.17, 0.17, 0.07, 12);
+  const cogRand = mulberry32(31337);
+  for (let i = 0; i < 14; i++) {
+    const cog = new THREE.Mesh(cogGeo, brassMat);
+    const side = cogRand() < 0.5 ? -1 : 1;
+    cog.position.set(side * (6.9 + cogRand() * 3.4), -0.27, -4 + cogRand() * 10);
+    cog.rotation.set(cogRand() * 0.4, cogRand() * Math.PI, cogRand() * 0.4);
+    cog.castShadow = true;
+    scene.add(cog); worldPropCount += 1;
+  }
+
+  // Background: far arched windows glowing with drowned daylight
+  // (teal, restrained) behind the arches — the sunken world outside.
+  const winMat = new THREE.MeshStandardMaterial({
+    color: 0x2a6a7a, emissive: 0x1d5a6e, emissiveIntensity: 1.1, roughness: 0.4,
+  });
+  for (const wxp of [-10, -5, 0, 5, 10]) {
+    const win = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 4.6), winMat);
+    win.position.set(wxp, 3.6, 13.5);
+    scene.add(win); worldPropCount += 1;
+    const archTop = new THREE.Mesh(new THREE.CircleGeometry(1.1, 18, 0, Math.PI), winMat);
+    archTop.position.set(wxp, 5.9, 13.5);
+    scene.add(archTop); worldPropCount += 1;
+    const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.12, 4.6, 0.06), ironMat);
+    mullion.position.set(wxp, 3.6, 13.42);
+    scene.add(mullion); worldPropCount += 1;
+  }
+  const farWall = new THREE.Mesh(new THREE.BoxGeometry(30, 10, 0.8), stoneMat);
+  farWall.position.set(0, 4.5, 14.2);
+  scene.add(farWall); worldPropCount += 1;
+
+  // Drifting mist sheets between the arches and the floor: depth
+  // you can see moving. Very low opacity, never over the cells.
+  const mistTex = canvasTexture(256, 128, (g, w, h) => {
+    const grad = g.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0, 'rgba(160,205,200,0)');
+    grad.addColorStop(0.5, 'rgba(160,205,200,0.55)');
+    grad.addColorStop(1, 'rgba(160,205,200,0)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, w, h);
+    for (let n = 0; n < 40; n++) {
+      g.fillStyle = 'rgba(190,225,220,0.10)';
+      g.beginPath();
+      g.ellipse(Math.random() * w, Math.random() * h, 20 + Math.random() * 40, 6 + Math.random() * 10, 0, 0, Math.PI * 2);
+      g.fill();
+    }
+  });
+  for (const [mz, my, mw, mop] of [[6.2, 1.6, 22, 0.11], [8.8, 2.4, 26, 0.08], [-5.8, 1.1, 20, 0.06]]) {
+    const mist = new THREE.Mesh(
+      new THREE.PlaneGeometry(mw, 3.2),
+      new THREE.MeshBasicMaterial({ map: mistTex, transparent: true, opacity: mop, depthWrite: false, side: THREE.DoubleSide }),
+    );
+    mist.position.set(0, my, mz);
+    mist.userData.baseX = 0;
+    mist.userData.speed = 0.12 + Math.random() * 0.1;
+    mist.userData.phase = Math.random() * 6.28;
+    scene.add(mist);
+    mistPlanes.push(mist);
+    worldPropCount += 1;
+  }
 }
 
 // ------------------------------------------------------------------ textures
@@ -556,6 +813,26 @@ function makeDominoTexture() {
       g.lineTo(x + (Math.random() - 0.5) * 36, y + (Math.random() - 0.5) * 10);
       g.stroke();
     }
+    // M5 verdigris patina: the foundry is flooded — brass left in
+    // damp air blooms green at the edges and around the pips.
+    for (let n = 0; n < 14; n++) {
+      g.fillStyle = 'rgba(67,179,162,0.16)';
+      g.beginPath();
+      const edge = Math.random();
+      const px2 = edge < 0.5 ? Math.random() * 14 : w - Math.random() * 14;
+      g.arc(px2, Math.random() * h, 4 + Math.random() * 9, 0, Math.PI * 2);
+      g.fill();
+    }
+    for (const [px, py] of pips) {
+      g.fillStyle = 'rgba(67,179,162,0.22)';
+      g.beginPath(); g.arc(px * w, py * h, 13, 0, Math.PI * 2); g.fill();
+    }
+    // damp streaks running down the face
+    for (let n = 0; n < 5; n++) {
+      g.fillStyle = 'rgba(42,90,80,0.10)';
+      const sx = Math.random() * w;
+      g.fillRect(sx, 0, 3 + Math.random() * 4, h);
+    }
     // foundry stamp
     g.fillStyle = 'rgba(60,42,16,0.75)';
     g.font = '900 15px "Arial Narrow", sans-serif';
@@ -570,6 +847,18 @@ function makeIronTexture() {
     for (let n = 0; n < 700; n++) {
       g.fillStyle = Math.random() < 0.5 ? 'rgba(10,10,12,0.3)' : 'rgba(140,150,160,0.12)';
       g.fillRect(Math.random() * w, Math.random() * h, 2, 2);
+    }
+    // M5 rust bloom: flooded iron rusts from the seams outward.
+    for (let n = 0; n < 18; n++) {
+      g.fillStyle = 'rgba(150,84,44,0.20)';
+      g.beginPath();
+      g.arc(Math.random() * w, Math.random() * h, 3 + Math.random() * 10, 0, Math.PI * 2);
+      g.fill();
+    }
+    for (let n = 0; n < 6; n++) {
+      g.fillStyle = 'rgba(120,62,32,0.16)';
+      const sx = Math.random() * w;
+      g.fillRect(sx, Math.random() * h * 0.4, 2 + Math.random() * 3, h * 0.6);
     }
     g.fillStyle = 'rgba(12,12,14,0.8)';
     for (const [rx, ry] of [[12, 12], [w - 12, 12], [12, h - 12], [w - 12, h - 12]]) {
@@ -815,6 +1104,13 @@ function feelInfo() {
     stock: { ...(sim && sim.stock ? sim.stock : save.stock) },
     cogCount: workbenchGroup ? (workbenchGroup.userData.cogCount || 0) : 0,
     rackCount: workbenchGroup ? (workbenchGroup.userData.rackCount || 0) : 0,
+    // M5 PEAK evidence for the render check / scorecard.
+    bloomOn,
+    bloomAvailable: !!composer,
+    worldProps: worldPropCount,
+    lampGlows: lampGlows.length,
+    mistPlanes: mistPlanes.length,
+    furnaceLit: !!furnaceLight && furnaceLight.intensity > 0,
   };
 }
 
@@ -880,8 +1176,8 @@ function buildChamberScene(chamber) {
 
   // Water cells: sunken stone + animated teal surface.
   const waterMat = new THREE.MeshStandardMaterial({
-    color: 0x14586e, roughness: 0.25, metalness: 0.1,
-    transparent: true, opacity: 0.82, envMapIntensity: 0.6,
+    color: 0x14586e, roughness: 0.12, metalness: 0.1,
+    transparent: true, opacity: 0.82, envMapIntensity: 1.15,
     emissive: 0x0e2a33, emissiveIntensity: 0.5,
   });
   const wetStoneMat = new THREE.MeshStandardMaterial({ map: stoneTex, color: 0x3d4f4a, roughness: 0.7, envMapIntensity: 0.3 });
@@ -949,6 +1245,22 @@ function buildChamberScene(chamber) {
     bell.position.y = -0.66;
     bell.castShadow = true;
     pivot.add(bell);
+    // M5 cast detail: crown loop the hanger passes through, a
+    // patina band around the shoulder, and a thickened sound bow —
+    // a bell that reads as cast bronze, not a lathe demo.
+    const crown = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.028, 6, 12), bellMat);
+    crown.position.y = -0.02;
+    pivot.add(crown);
+    const band = new THREE.Mesh(new THREE.TorusGeometry(0.245, 0.022, 6, 22),
+      new THREE.MeshStandardMaterial({ color: 0x2a7a6e, roughness: 0.55, metalness: 0.5, envMapIntensity: 0.35 }));
+    band.rotation.x = Math.PI / 2;
+    band.position.y = -0.2;
+    pivot.add(band);
+    const bow = new THREE.Mesh(new THREE.TorusGeometry(0.4, 0.045, 8, 24), bellMat);
+    bow.rotation.x = Math.PI / 2;
+    bow.position.y = -0.64;
+    bow.castShadow = true;
+    pivot.add(bow);
     const clapper = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), frameMat);
     clapper.position.y = -0.62;
     pivot.add(clapper);
@@ -986,6 +1298,26 @@ function buildChamberScene(chamber) {
   head.position.z = 0.92;
   head.castShadow = true;
   hammerPivot.add(head);
+  // M5 hammer detail: striking face plate, brass collar rings on
+  // the arm, and rivets through the head — the starter is a built
+  // machine, not a stick with a box.
+  const face = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.38, 0.06),
+    new THREE.MeshStandardMaterial({ color: 0xd9b77c, roughness: 0.28, metalness: 0.9, envMapIntensity: 0.65 }));
+  face.position.z = 1.12;
+  face.castShadow = true;
+  hammerPivot.add(face);
+  const collarMat = new THREE.MeshStandardMaterial({ color: 0x7a5f36, roughness: 0.4, metalness: 0.8 });
+  for (const cz of [0.15, 0.62]) {
+    const collar = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.18, 0.08), collarMat);
+    collar.position.z = cz;
+    hammerPivot.add(collar);
+  }
+  const hRivetGeo = new THREE.SphereGeometry(0.032, 8, 6);
+  for (const [rx, ry] of [[-0.14, 0.1], [0.14, 0.1], [-0.14, -0.1], [0.14, -0.1]]) {
+    const rivet = new THREE.Mesh(hRivetGeo, collarMat);
+    rivet.position.set(rx, ry, 1.16);
+    hammerPivot.add(rivet);
+  }
   const counter = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.26, 0.3), ironMat);
   counter.position.z = -0.28;
   hammerPivot.add(counter);
@@ -1044,6 +1376,27 @@ function makePieceMesh(type, ghost = false) {
   cap.position.set(0, 1.03, -0.12);
   cap.castShadow = !ghost;
   pivot.add(cap);
+  // M5 authored detail: a cast base plinth the slab stands in,
+  // edge trim rails, and corner rivets — a stamped foundry casting,
+  // not a bare box. Silhouette reads at 1280x720 and in portrait.
+  const trimMat = ghost ? slabMat : new THREE.MeshStandardMaterial({ color: 0x8f6f3e, roughness: 0.42, metalness: 0.8, envMapIntensity: 0.45 });
+  const plinth = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.09, 0.36), trimMat);
+  plinth.position.set(0, 0.045, -0.12);
+  plinth.castShadow = !ghost;
+  plinth.receiveShadow = true;
+  pivot.add(plinth);
+  for (const s of [-1, 1]) {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.92, 0.28), trimMat);
+    rail.position.set(s * 0.37, 0.52, -0.12);
+    rail.castShadow = !ghost;
+    pivot.add(rail);
+  }
+  const rivetGeo = new THREE.SphereGeometry(0.035, 8, 6);
+  for (const [rx, ry] of [[-0.3, 0.92], [0.3, 0.92], [-0.3, 0.14], [0.3, 0.14]]) {
+    const rivet = new THREE.Mesh(rivetGeo, trimMat);
+    rivet.position.set(rx, ry, 0.01);
+    pivot.add(rivet);
+  }
   group.add(pivot);
   const chevron = new THREE.Mesh(chevronGeo, new THREE.MeshBasicMaterial({
     color: 0xd9b77c, transparent: true, opacity: ghost ? 0.5 : 0.85,
@@ -1051,6 +1404,19 @@ function makePieceMesh(type, ghost = false) {
   chevron.rotation.x = -Math.PI / 2;
   chevron.position.set(0, 0.015, 0.3);
   group.add(chevron);
+  // M5 contact grounding: a soft blob shadow under every piece so
+  // castings sit IN the floor even after the FPS guard sheds the
+  // shadow map. Group-level so it stays flat while the slab tips.
+  if (!ghost) {
+    const blob = new THREE.Mesh(
+      new THREE.CircleGeometry(0.52, 18),
+      new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.34, depthWrite: false }),
+    );
+    blob.rotation.x = -Math.PI / 2;
+    blob.position.set(0, 0.012, -0.05);
+    blob.scale.set(1, 0.72, 1);
+    group.add(blob);
+  }
   group.userData.pivot = pivot;
   group.userData.slab = slab;
   group.userData.pieceType = type;
@@ -1486,25 +1852,47 @@ function updateHud() {
 // '?' silhouette naming the unlock. Out-of-stock stays selectable
 // so the denial can name itself — never silence.
 const TRAY_ORDER = ['domino', 'floater', 'heavy', 'splitter'];
+// M5 hand-drawn tray icons (engraved line marks, one per casting).
+const PIECE_ICONS = {
+  domino: '<svg class="piece-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="10" height="15" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/><line x1="7" y1="10.5" x2="17" y2="10.5" stroke="currentColor" stroke-width="1.4"/><circle cx="10.5" cy="6.8" r="1.3" fill="currentColor"/><circle cx="13.5" cy="14.2" r="1.3" fill="currentColor"/><path d="M12 21.5 L15.5 18.5 L8.5 18.5 Z" fill="currentColor"/></svg>',
+  floater: '<svg class="piece-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="2" width="8" height="11" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.8"/><line x1="4" y1="15" x2="20" y2="15" stroke="currentColor" stroke-width="2"/><path d="M3 19 q3 -2.4 6 0 t6 0 t6 0" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 22.5 L14.8 20 L9.2 20 Z" fill="currentColor"/></svg>',
+  heavy: '<svg class="piece-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2.5" width="12" height="15" rx="1.2" fill="none" stroke="currentColor" stroke-width="2.4"/><rect x="6" y="8.5" width="12" height="3.4" fill="currentColor"/><path d="M12 22 L16.5 18 L7.5 18 Z" fill="currentColor"/></svg>',
+  splitter: '<svg class="piece-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="8.5" y="2" width="7" height="11" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 20.5 L15 17 L9 17 Z" fill="currentColor"/><path d="M3.5 12 L7 14.5 L3.5 17 Z" fill="currentColor"/><path d="M20.5 12 L17 14.5 L20.5 17 Z" fill="currentColor"/></svg>',
+};
 function renderTray() {
   for (const t of TRAY_ORDER) {
     const btn = $('btn-piece-' + t);
     if (!btn) continue;
     btn.classList.toggle('selected', state.selectedType === t);
-    if (t === 'domino') continue;
+    if (t === 'domino') {
+      // renderTray runs per-frame via updateHud — only touch the
+      // DOM when the markup actually changes.
+      if (btn.dataset.markup !== 'domino') {
+        btn.innerHTML = `${PIECE_ICONS.domino}DOMINO`;
+        btn.dataset.markup = 'domino';
+      }
+      continue;
+    }
     const unlocked = isSpecialUnlocked(save, t);
     const stock = state.sim && state.sim.stock ? (state.sim.stock[t] || 0) : (save.stock[t] || 0);
     btn.disabled = false;
     if (!unlocked) {
       btn.classList.add('locked');
       btn.classList.remove('special', 'out-of-stock');
-      btn.innerHTML = '?';
+      if (btn.dataset.markup !== 'locked') {
+        btn.innerHTML = '?';
+        btn.dataset.markup = 'locked';
+      }
       btn.setAttribute('aria-label', `${PIECE_NAMES[t]} — clear chamber ${ECONOMY.unlockAfter[t]} to cast`);
     } else {
       btn.classList.remove('locked');
       btn.classList.add('special');
       btn.classList.toggle('out-of-stock', stock <= 0);
-      btn.innerHTML = `${PIECE_NAMES[t].toUpperCase()}<span class="stock-count">${stock}</span>`;
+      const markup = `${PIECE_ICONS[t]}${PIECE_NAMES[t].toUpperCase()}<span class="stock-count">${stock}</span>`;
+      if (btn.dataset.markup !== markup) {
+        btn.innerHTML = markup;
+        btn.dataset.markup = markup;
+      }
       btn.setAttribute('aria-label', `Select ${PIECE_NAMES[t]} piece (${stock} in stock)`);
     }
   }
@@ -2020,7 +2408,11 @@ let fpsTime = 0;
 let lastGuardAt = -10000; // ms; guard cooldown so shader recompiles can settle
 function triggerFpsGuard() {
   lastGuardAt = performance.now();
-  if (dprCap > 1) {
+  // M5: shed the bloom pass first — glow is the cheapest thing to
+  // lose and the lamp halos keep the look readable without it.
+  if (bloomOn && composer) {
+    bloomOn = false;
+  } else if (dprCap > 1) {
     dprCap = Math.max(1, dprCap - 0.5);
     particleScale = Math.max(0.35, particleScale - 0.3);
     onResize();
@@ -2036,7 +2428,7 @@ function triggerFpsGuard() {
   updatePerfLine();
 }
 function fpsInfo() {
-  return { fps: Math.round(fpsValue), dprCap, guardActive: dprCap < 2 || shadowLevel < 2, particleScale, shadowLevel };
+  return { fps: Math.round(fpsValue), dprCap, guardActive: !bloomOn || dprCap < 2 || shadowLevel < 2, particleScale, shadowLevel, bloomOn, bloomAvailable: !!composer };
 }
 function updatePerfLine() {
   $('perf-line').textContent = `Performance: ${Math.round(fpsValue)} fps · render scale ${dprCap.toFixed(2).replace(/\.?0+$/, '')}x`;
@@ -2174,6 +2566,19 @@ function loop(now) {
   updateParticles(dt);
   updateRipples(animDt);
   updateDust(dt, elapsed);
+  // M5 atmosphere: furnace flicker (ember light breathes), lamp
+  // halos breathe with it, mist sheets drift across the depth.
+  if (furnaceLight) {
+    const flicker = 0.82 + 0.18 * Math.sin(elapsed * 9.3) * Math.sin(elapsed * 3.7 + 1.3) + 0.08 * Math.sin(elapsed * 23.1);
+    furnaceLight.intensity = 16 * flicker;
+    if (furnaceGlow) furnaceGlow.material.opacity = 0.38 + 0.16 * flicker;
+  }
+  for (let i = 0; i < lampGlows.length; i++) {
+    lampGlows[i].material.opacity = 0.46 + 0.07 * Math.sin(elapsed * 2.1 + i * 2.2);
+  }
+  for (const mist of mistPlanes) {
+    mist.position.x = mist.userData.baseX + Math.sin(elapsed * mist.userData.speed + mist.userData.phase) * 1.6;
+  }
   if (camera) {
     const shakeSetting = (settings.shake ?? 100) / 100;
     const amp = state.trauma * state.trauma * shakeSetting * 0.5;
@@ -2181,7 +2586,10 @@ function loop(now) {
     camera.position.copy(cameraPos).add(camOffset);
     camera.lookAt(cameraTarget);
   }
-  if (renderer && scene && camera) renderer.render(scene, camera);
+  if (renderer && scene && camera) {
+    if (composer && bloomOn) composer.render();
+    else renderer.render(scene, camera);
+  }
 }
 
 // ------------------------------------------------------------------ wiring

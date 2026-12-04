@@ -1,4 +1,4 @@
-// Tidebound Foundry v0.4.0 — pure simulation core (no DOM, no Three.js).
+// Tidebound Foundry v0.5.0 — pure simulation core (no DOM, no Three.js).
 //
 // A 3D domino-chain puzzle: brass dominoes stand on a flooded foundry
 // floor (a 12x9 grid of dry stone, water, fixed iron blocks, bells and
@@ -47,7 +47,7 @@
 // (near..far). Directions: N (0,-1), E (1,0), S (0,1), W (-1,0);
 // rotation is clockwise N->E->S->W.
 
-export const VERSION = '0.4.0';
+export const VERSION = '0.5.0';
 
 // ---------------------------------------------------------------- helpers
 export function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }

@@ -2,7 +2,7 @@
 
 A 3D domino-chain puzzle built with Three.js, set in a flooded brass foundry at lamplight. Tap-place brass dominoes on a floor of stone and water within a piece budget, rotate them in discrete 90° taps, then tap TOPPLE: the starter hammer falls, the chain runs cell by cell, and every cast-bronze bell in the chamber must ring in one topple. Placement + rotation is the skill.
 
-**Status: v0.4.0 — M4 depth systems, live.** Play at https://namdev-muse.github.io/tidebound-foundry/ — 12 hand-crafted chambers with solver-certified pars strictly increasing 6→19, a deterministic chain sim, the water-sink and bell pass-through rules, and a **salvage economy**: rung bells pay brass salvage, spent at the Workbench on special pieces (Floater stands on water, Heavy jumps two cells and knocks through water, Splitter falls three ways) with real allocation tradeoffs. Chambers 8–12 are budgeted below domino par, so domino-only play provably cannot clear them — the economy decides the late game. A salvage cog pile and a rack of owned specials sit on the workbench bench in the world. Plus: a full feedback tier per event, chain ripples, swinging bells, generative music that lifts as bells ring, a live animated menu, and a custom stamped-brass UI kit.
+**Status: v0.5.0 — M5 graphics/menu max-out (PEAK pass), live.** Play at https://namdev-muse.github.io/tidebound-foundry/ — 12 hand-crafted chambers with solver-certified pars strictly increasing 6→19, a deterministic chain sim, the water-sink and bell pass-through rules, and a **salvage economy**: rung bells pay brass salvage, spent at the Workbench on special pieces (Floater stands on water, Heavy jumps two cells and knocks through water, Splitter falls three ways) with real allocation tradeoffs. Chambers 8–12 are budgeted below domino par, so domino-only play provably cannot clear them — the economy decides the late game. A salvage cog pile and a rack of owned specials sit on the workbench bench in the world. Plus: a full feedback tier per event, chain ripples, swinging bells, generative music that lifts as bells ring, a live animated menu, and a custom stamped-brass UI kit. M5 adds the PEAK presentation pass: selective bloom on the lamplight and bell glints only, a layered foundry world (foreground crates/barrels, a flickering forge furnace, pipe runs, pillars, puddles, drifting mist, far drowned-daylight windows), authored castings (plinth + rivets + verdigris patina on the dominoes, crown loops and sound bows on the bells, a riveted striking face on the hammer), and a showpiece menu with a shimmering stamped title, staggered plate entrances and hand-drawn piece icons.
 
 ![Menu](docs/screenshots/menu-1280x720.png)
 ![Gameplay](docs/screenshots/gameplay-1280x720.png)
@@ -58,7 +58,7 @@ Pars are certified by a Dijkstra solver over chain-head states and replayed thro
 - Three.js 0.160.0 via import map (pinned CDN module), no build step, static files.
 - `physics.js` is a pure, deterministic simulation core (no DOM/Three.js). `game.js` is the presentation layer (rendering, input, audio, feel, screen stack).
 - Web Audio synth SFX (clink, ratchet, hammer thump, climbing knocks, cast bells pitched per bell, splash + gurgle, clear chime) + generative music that lifts as bells ring (denser ticks, brighter pads, bell-shimmer echoes of the rung bells). Every event fires its full feedback bundle — sound, particles, trauma shake, flash, number pop, hit-stop, plus a chain ripple per knock — within ~100ms. Accessibility toggles: shake %, reduce flashing, text size, high contrast, plus a performance readout and an FPS guard.
-- Look: brass / verdigris / dark-teal water / warm lamplight / blackened iron. Stamped brass dominoes with engraved pips (canvas texture), cast-bronze lathe bells on iron frames, a riveted starter hammer, animated water, foundry arches and hanging lamps, ACES tone mapping with a shadow-casting key light. No neon glow anywhere.
+- Look: brass / verdigris / dark-teal water / warm lamplight / blackened iron. Stamped brass dominoes with engraved pips and verdigris patina (canvas texture), cast-bronze lathe bells with crown loops and patina bands on iron frames, a riveted starter hammer with a brass striking face, animated water, a layered foundry world (arches, furnace, pipes, pillars, puddles, mist, far windows), ACES tone mapping, a shadow-casting key light, environment lighting, and selective bloom (lamplight + bell glints only — the FPS guard sheds bloom first, then render scale, then shadows). No neon glow anywhere.
 
 ## Tests
 
@@ -68,7 +68,7 @@ npm run smoke       # sim rules: chain propagation, bell pass-through, water
                     # sink, splitter/heavy/floater, budget denials, score/
                     # rank/save, par certification, M3 feedback bundles,
                     # M4 economy (salvage/stock/unlocks/water modifiers),
-                    # version 0.4.0
+                    # version 0.5.0
 npm run bot         # anti-slop gates: solver clears chambers 1-7 in par;
                     # domino-only cannot fit 8-12 (M4 gate); decision bot
                     # earns/buys/clears all 12 solvent; random + random-
@@ -88,9 +88,9 @@ npm run serve         # local server on port 8952
 - `?chamber=N` jumps straight into chamber N; `?unlock=1` unlocks all chambers; `?seed=N` fixes the run seed.
 - `window.__foundry` exposes `version`, `state`, `chambers()`, `solution(n)`, `startChamber(n)`, `placeAt(x,z)`, `rotateAt(x,z)`, `removeAt(x,z)`, `topple()`, `reset()`, `autopilot(on)`, `info()`, `feel()`, `audio()`, `fps()`, `cellScreen(x,z)` for tests and playtests.
 
-## Known issues (v0.4.0)
+## Known issues (v0.5.0)
 
-- **M4 depth systems.** The salvage economy, special pieces, water modifiers and below-par late budgets are in — the graphics/menu max-out lands in M5 of the sprint.
+- **M5 PEAK pass.** Graphics/menu max-out is in (selective bloom, layered world, authored castings, showpiece menu). The v1.0.0 release gate (M6) still requires the visual scorecard at no category below 2 / average ≥ 2.5 plus a final FUN playthrough — see the milestone log for the scored evidence.
 - **Late budgets are tight by design.** Chambers 8–12 cannot be cleared with dominoes alone; if you reach them without salvage, replay earlier chambers (⚙10/bell) or chase better ranks (rank bonus) to afford the castings.
 - **Portrait framing.** On tall phone aspect ratios the 12-wide floor fits the width, leaving vertical bands above/below — a geometry limit of fitting a wide floor in a narrow viewport.
 

@@ -1,9 +1,13 @@
-/* Tidebound Foundry v0.4.0 — stamped-brass foundry UI kit.
+/* Tidebound Foundry v0.5.0 — stamped-brass foundry UI kit (M5 PEAK pass).
    Custom-authored for this game (user 2026-12-03, no generic
    defaults): blackened-iron plates with brass borders and rivet
    dots, engraved uppercase type, verdigris accents, warm lamplight
    highlights. Zero neon glow anywhere.
-   Layout: anchors + containers, reference 1920x1080 expand. */
+   M5 showpiece menu: animated lamplight shimmer on the stamped
+   title, staggered plate entrances, custom brass sliders and
+   scrollbars, hand-drawn SVG piece icons, a lamplight vignette
+   over the 3D scene. Layout: anchors + containers, reference
+   1920x1080 expand. */
 :root {
   --brass: #b08d57;
   --brass-bright: #d9b77c;
@@ -45,6 +49,14 @@ body.reduce-flashing .topple-btn.ready { animation: none; }
 #game-container, #game-container canvas {
   position: fixed; inset: 0; width: 100%; height: 100%; display: block;
 }
+/* Lamplight vignette: the foundry's darkness gathers at the frame
+   edges so the floor reads as the lit stage. Pure CSS, no cost. */
+.vignette {
+  position: fixed; inset: 0; z-index: 1; pointer-events: none;
+  background:
+    radial-gradient(ellipse 120% 90% at 50% 42%, transparent 55%, rgba(4, 12, 16, 0.42) 100%),
+    linear-gradient(180deg, rgba(4, 12, 16, 0.28), transparent 22%, transparent 78%, rgba(4, 12, 16, 0.34));
+}
 .hidden { display: none !important; }
 .sr-only {
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
@@ -58,7 +70,9 @@ body.reduce-flashing .topple-btn.ready { animation: none; }
   padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
            max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
   background: linear-gradient(180deg, rgba(10, 20, 24, 0.18), rgba(10, 20, 24, 0.45));
+  animation: overlay-in 0.3s ease both;
 }
+@keyframes overlay-in { from { opacity: 0; } to { opacity: 1; } }
 #complete.overlay {
   background: linear-gradient(180deg, rgba(10, 20, 24, 0.05), rgba(10, 20, 24, 0.25));
 }
@@ -90,20 +104,40 @@ body.reduce-flashing .topple-btn.ready { animation: none; }
 #menu.overlay { justify-content: flex-start; }
 .panel-menu h1, .panel-menu .tagline { flex-basis: 100%; }
 /* Stamped-metal title: heavy condensed caps, brass-to-verdigris
-   gradient fill, engraved drop. No glow. */
+   gradient fill, engraved drop. No glow. M5: a slow lamplight
+   shimmer sweeps the stamp (background-position drift) so the
+   menu feels lit by the same lamps as the scene behind it. */
 h1 {
-  margin: 0 0 4px; font-family: var(--stamp); font-weight: 900;
+  margin: 0 0 2px; font-family: var(--stamp); font-weight: 900;
   font-size: clamp(2.2rem, 6vw, 3.6rem); letter-spacing: 0.14em;
-  text-transform: uppercase;
-  background: linear-gradient(180deg, #e8cd8f 0%, #b08d57 48%, #43b3a2 130%);
+  text-transform: uppercase; text-align: center;
+  background: linear-gradient(105deg, #e8cd8f 0%, #b08d57 34%, #f4e3b0 50%, #b08d57 66%, #43b3a2 135%);
+  background-size: 220% 100%;
   -webkit-background-clip: text; background-clip: text;
   -webkit-text-fill-color: transparent; color: var(--brass-bright);
   filter: drop-shadow(2px 3px 0 rgba(0, 0, 0, 0.7));
+  animation: title-shimmer 7s ease-in-out infinite alternate;
 }
+@keyframes title-shimmer { from { background-position: 0% 0; } to { background-position: 100% 0; } }
 h1::before, h1::after {
   content: "◆"; font-size: 0.38em; vertical-align: middle;
   -webkit-text-fill-color: var(--verdigris); color: var(--verdigris);
   margin: 0 0.4em;
+}
+/* Foundry stamp furniture: engraved rule + verb line under the title. */
+.title-rule {
+  display: flex; align-items: center; gap: 12px; margin: 0 0 6px;
+  color: var(--verdigris); font-size: 0.8rem; flex-basis: 100%;
+}
+.title-rule span {
+  flex: 1; height: 2px;
+  background: linear-gradient(90deg, transparent, var(--brass) 30%, var(--brass) 70%, transparent);
+}
+.title-sub {
+  flex-basis: 100%; text-align: center; margin: 0 0 10px;
+  font-family: var(--stamp); font-weight: 800; letter-spacing: 0.34em;
+  text-transform: uppercase; font-size: 0.82rem; color: var(--verdigris);
+  text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.65);
 }
 h2 {
   margin: 0 0 12px; font-family: var(--stamp); font-weight: 900;
@@ -113,6 +147,18 @@ h2 {
 .tagline { margin: 0 0 18px; color: var(--muted); font-size: 1.05rem; }
 .menu-col { flex: 1 1 280px; display: flex; flex-direction: column; gap: 10px; }
 .menu-actions { max-width: 320px; }
+/* M5 staggered plate entrance: menu actions stamp in one by one. */
+.menu-actions .btn { animation: plate-in 0.4s cubic-bezier(0.34, 1.56, 0.64, 1) both; }
+.menu-actions .btn:nth-child(1) { animation-delay: 0.05s; }
+.menu-actions .btn:nth-child(2) { animation-delay: 0.12s; }
+.menu-actions .btn:nth-child(3) { animation-delay: 0.19s; }
+.menu-actions .btn:nth-child(4) { animation-delay: 0.26s; }
+.menu-actions .btn:nth-child(5) { animation-delay: 0.33s; }
+.menu-actions .btn:nth-child(6) { animation-delay: 0.4s; }
+@keyframes plate-in {
+  from { transform: translateX(-14px) scale(0.96); opacity: 0; }
+  to { transform: translateX(0) scale(1); opacity: 1; }
+}
 .menu-best { margin: 4px 0 0; color: var(--brass-bright); min-height: 1.2em; font-size: 0.95rem; }
 .set-hint { margin: 2px 0 0; color: var(--muted); font-size: 0.9rem; min-height: 1.2em; }
 .menu-best:empty, .set-hint:empty { display: none; }
@@ -337,6 +383,13 @@ h3 { font-family: var(--stamp); color: var(--lamp); margin: 14px 0 6px; letter-s
 .ctl-btn.flash, .piece-btn.flash { background: var(--brass-bright); color: #1c1408; transform: scale(1.06); }
 .ctl-btn.active { border-color: var(--danger); color: var(--danger); box-shadow: inset 0 0 0 1px var(--danger), 0 3px 0 rgba(0, 0, 0, 0.5); }
 .piece-btn.selected { border-color: var(--brass-bright); color: var(--brass-bright); box-shadow: inset 0 0 0 1px var(--brass-bright), 0 3px 0 rgba(0, 0, 0, 0.5); }
+/* M5 hand-drawn piece icons: engraved line marks in the tray. */
+.piece-icon {
+  width: 20px; height: 20px; vertical-align: -5px; margin-right: 6px;
+  color: var(--brass-bright); flex: none;
+}
+.piece-btn.locked .piece-icon { color: var(--muted); }
+.piece-btn.out-of-stock .piece-icon { color: var(--danger); }
 .piece-btn.locked {
   min-width: 52px; color: var(--muted);
   border-color: rgba(184, 168, 136, 0.35);
@@ -397,6 +450,30 @@ h3 { font-family: var(--stamp); color: var(--lamp); margin: 14px 0 6px; letter-s
   font-weight: 600;
 }
 .slider-row input[type="range"] { flex: 1; accent-color: var(--brass); }
+/* M5 cast-brass sliders: iron track, stamped brass thumb. */
+.slider-row input[type="range"] {
+  -webkit-appearance: none; appearance: none; height: 6px; border-radius: 3px;
+  background: linear-gradient(180deg, #141418, #2a2a2e);
+  border: 1px solid rgba(176, 141, 87, 0.5); outline: none;
+}
+.slider-row input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none; width: 20px; height: 20px; border-radius: 3px;
+  background: linear-gradient(180deg, #e8cd8f, #b08d57);
+  border: 2px solid #5c4520; box-shadow: 0 2px 0 rgba(0, 0, 0, 0.5); cursor: pointer;
+}
+.slider-row input[type="range"]::-moz-range-thumb {
+  width: 18px; height: 18px; border-radius: 3px;
+  background: linear-gradient(180deg, #e8cd8f, #b08d57);
+  border: 2px solid #5c4520; box-shadow: 0 2px 0 rgba(0, 0, 0, 0.5); cursor: pointer;
+}
+.slider-row input[type="range"]:focus-visible { outline: 2px solid var(--lamp); outline-offset: 3px; }
+/* M5 foundry scrollbars: thin iron track, brass thumb. */
+.panel, #chamber-select { scrollbar-width: thin; scrollbar-color: var(--brass-dark) rgba(10, 20, 24, 0.6); }
+.panel::-webkit-scrollbar, #chamber-select::-webkit-scrollbar { width: 8px; }
+.panel::-webkit-scrollbar-track, #chamber-select::-webkit-scrollbar-track { background: rgba(10, 20, 24, 0.6); }
+.panel::-webkit-scrollbar-thumb, #chamber-select::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, #b08d57, #7a5f36); border-radius: 4px; border: 1px solid #5c4520;
+}
 .slider-row select { font: inherit; color: var(--text); background: var(--ink); border: 1px solid var(--brass); border-radius: 3px; padding: 4px 8px; }
 .toggle-row input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--brass); }
 
@@ -435,4 +512,8 @@ h3 { font-family: var(--stamp); color: var(--lamp); margin: 14px 0 6px; letter-s
   .panel { animation: none; }
   .pop { animation-duration: 0.01s; }
   .topple-btn.ready { animation: none; }
+  h1 { animation: none; }
+  .menu-actions .btn { animation: none; }
+  .overlay { animation: none; }
 }
+body.reduce-flashing h1 { animation: none; }
