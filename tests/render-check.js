@@ -1,4 +1,4 @@
-// Tidebound Foundry v0.5.0 — headless browser render check.
+// Tidebound Foundry v1.0.0 — headless browser render check.
 // Serves the game dir over local HTTP, loads it in a headless browser,
 // and asserts the M3 build by hook and by eye:
 //   - the menu renders over a LIVE 3D demo (a solver chain places +
@@ -176,7 +176,7 @@ try {
   const page = await newPage(context, 'menu');
   await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'domcontentloaded', timeout: 30000 });
   await page.waitForFunction(() => window.__foundry, null, { timeout: 30000 });
-  check('hook version is 0.5.0', await page.evaluate(() => window.__foundry.version === '0.5.0'),
+  check('hook version is 1.0.0', await page.evaluate(() => window.__foundry.version === '1.0.0'),
     await page.evaluate(() => window.__foundry.version));
   await page.waitForTimeout(1500);
   const menuText = await page.evaluate(() => document.body.innerText);
@@ -354,7 +354,10 @@ try {
   // menu demo fires topple/fall/ring bundles too), so assert deltas
   // from a baseline captured right before the click.
   const fxBase = await page.evaluate(() => window.__foundry.feel().fxCounts);
-  await page.click('#btn-topple');
+  // force: the ready-state TOPPLE button pulses forever (CSS
+  // animation), so Playwright's stability wait can time out under
+  // swiftshader; the click still dispatches real events.
+  await page.click('#btn-topple', { force: true });
   await page.waitForFunction(() => window.__foundry.info().animating === true, null, { timeout: 10000 }).catch(() => {});
   check('TOPPLE starts the chain animation', await page.evaluate(() => window.__foundry.info().animating === true));
   await page.waitForFunction((b) => window.__foundry.feel().fxCounts.topple > b.topple, fxBase, { timeout: 30000 }).catch(() => {});

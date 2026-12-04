@@ -1,4 +1,4 @@
-// Tidebound Foundry v0.5.0 — size sweep screenshots.
+// Tidebound Foundry v1.0.0 — size sweep screenshots.
 // Serves the game dir over local HTTP and captures the menu + gameplay
 // at 1280x720, 2560x1080 and 1080x2340 (portrait), plus chamber-3,
 // chamber-12 (late-game) framing and a fail-state (chain sinking in water) shot. Inspect
