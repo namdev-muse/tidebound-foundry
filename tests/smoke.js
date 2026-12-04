@@ -1,10 +1,11 @@
-// Tidebound Foundry v0.3.0 — smoke tests for the pure sim (physics.js).
+// Tidebound Foundry v0.4.0 — smoke tests for the pure sim (physics.js).
 // Run: node tests/smoke.js
 import {
   VERSION, GRID_W, GRID_D, CELL, DIRS, DIR_ORDER, rotateDir, cellKey,
-  PIECE_TYPES, LOCKED_TYPES, SCORE,
+  PIECE_TYPES, LOCKED_TYPES, SPECIAL_TYPES, SCORE,
+  ECONOMY, isSpecialUnlocked, salvageForClear, buyPiece,
   CHAMBERS, chamberById, cellAt,
-  simulateChain, solveChamber,
+  simulateChain, solveChamber, solveSpecial, SPECIAL_SOLUTIONS,
   createSim, startChamber, piecesUsed, bellsRungCount, liveScore,
   placePiece, rotatePiece, removePiece, topple, settleTopple, resetPieces, step,
   rankFor,
@@ -26,15 +27,18 @@ function pieceMap(list) {
 }
 
 console.log('smoke: Tidebound Foundry ' + VERSION);
-check('version is 0.3.0', VERSION === '0.3.0', VERSION);
+check('version is 0.4.0', VERSION === '0.4.0', VERSION);
 check('12 chambers defined', CHAMBERS.length === 12);
 check('chamber ids run 1..12 in order', CHAMBERS.every((c, i) => c.id === i + 1),
   CHAMBERS.map((c) => c.id).join(','));
 check('chamber names are distinct', new Set(CHAMBERS.map((c) => c.name)).size === CHAMBERS.length);
 check('chamber accents are distinct', new Set(CHAMBERS.map((c) => c.accent)).size === CHAMBERS.length);
 check('grid is 12x9', GRID_W === 12 && GRID_D === 9);
-check('budgets are par+2 or par+3', CHAMBERS.every((c) => c.budget === c.par + 2 || c.budget === c.par + 3),
+check('M4 budgets: chambers 1-7 are par+2/par+3, chambers 8-12 sit BELOW domino par (economy gate)',
+  CHAMBERS.slice(0, 7).every((c) => c.budget === c.par + 2 || c.budget === c.par + 3) &&
+  CHAMBERS.slice(7).every((c) => c.budget < c.par),
   CHAMBERS.map((c) => `${c.budget} vs par ${c.par}`).join(' '));
+check('M4 late chambers name the system they need', CHAMBERS.slice(7).every((c) => typeof c.needs === 'string' && c.needs.length > 0));
 check('every par is > 1 (no one-piece chamber)', CHAMBERS.every((c) => c.par > 1));
 check('chamber 1 has 1 bell, chambers 2-3 have 2',
   CHAMBERS[0].bells.length === 1 && CHAMBERS[1].bells.length === 2 && CHAMBERS[2].bells.length === 2);
@@ -78,7 +82,22 @@ for (const c of CHAMBERS) {
   const res = simulateChain(c, pieceMap(sol.placements));
   check(`chamber ${c.id}: solver placements ring every bell through the chain sim`,
     res.cleared && res.rung.length === c.bells.length);
-  check(`chamber ${c.id}: solver solution fits the budget`, sol.pieces <= c.budget);
+  if (c.id <= 7) {
+    check(`chamber ${c.id}: domino solver solution fits the budget`, sol.pieces <= c.budget);
+  } else {
+    check(`chamber ${c.id}: domino-only par EXCEEDS the budget (one-strategy play fails)`, sol.pieces > c.budget,
+      `par=${sol.pieces} budget=${c.budget}`);
+    const special = SPECIAL_SOLUTIONS[c.id];
+    check(`chamber ${c.id}: curated special solution exists`, Array.isArray(special) && special.length > 0);
+    const sres = simulateChain(c, pieceMap(special));
+    check(`chamber ${c.id}: special solution rings every bell`, sres.cleared && sres.rung.length === c.bells.length);
+    check(`chamber ${c.id}: special solution fits the budget`, special.length <= c.budget,
+      `pieces=${special.length} budget=${c.budget}`);
+    check(`chamber ${c.id}: special solution uses at least one special piece`,
+      special.some((p) => p.type !== 'domino'));
+    check(`chamber ${c.id}: special solution never reuses a cell`,
+      new Set(special.map((p) => cellKey(p.x, p.z))).size === special.length);
+  }
 }
 check('chamberById finds chamber 2', chamberById(2) && chamberById(2).id === 2);
 check('chamberById returns null for a bad id', chamberById(99) === null);
@@ -359,10 +378,85 @@ check('DIRS are unit vectors', DIR_ORDER.every((d) => Math.abs(DIRS[d].x) + Math
   check('parseSave clamps unlocked to the chamber count', parseSave('{"unlocked":99}').unlocked === 12);
 }
 
+// --- M4 economy: salvage, stock, unlocks, water modifiers -------------------------------
+{
+  const save = defaultSave();
+  check('M4: fresh save has 0 salvage and empty stock',
+    save.salvage === 0 && SPECIAL_TYPES.every((t) => save.stock[t] === 0));
+  check('M4: specials start locked (floater after 3, heavy after 5, splitter after 7)',
+    !isSpecialUnlocked(save, 'floater') && !isSpecialUnlocked(save, 'heavy') && !isSpecialUnlocked(save, 'splitter') &&
+    ECONOMY.unlockAfter.floater === 3 && ECONOMY.unlockAfter.heavy === 5 && ECONOMY.unlockAfter.splitter === 7);
+  check('M4: buying a locked piece is denied by name (locked)', buyPiece(save, 'floater') === 'locked');
+  recordBest(save, 3, { won: true, score: 3000, time: 60, rank: 'A' });
+  check('M4: clearing chamber 3 unlocks the floater only',
+    isSpecialUnlocked(save, 'floater') && !isSpecialUnlocked(save, 'heavy'));
+  check('M4: buying without salvage is denied by name (poor)', buyPiece(save, 'floater') === 'poor' && save.stock.floater === 0);
+  const earned = salvageForClear(CHAMBERS[2], 'A', true);
+  check('M4: first-clear salvage = bells*30 + clear 20 + rank bonus',
+    earned === 2 * ECONOMY.salvagePerBell + ECONOMY.clearBonus + ECONOMY.rankBonus.A, `earned=${earned}`);
+  check('M4: replay salvage is a trickle (10/bell, no farm)',
+    salvageForClear(CHAMBERS[2], 'S', false) === 2 * ECONOMY.replayPerBell);
+  save.salvage += earned;
+  check('M4: buying spends salvage and stocks the piece',
+    buyPiece(save, 'floater') === 'ok' && save.stock.floater === 1 && save.salvage === earned - ECONOMY.price.floater);
+  const rt = parseSave(serializeSave(save));
+  check('M4: salvage + stock round-trip through the save', rt.salvage === save.salvage && rt.stock.floater === 1);
+  check('M4: parseSave migrates a pre-M4 save (no salvage/stock fields)',
+    parseSave('{"unlocked":4}').salvage === 0 && parseSave('{"unlocked":4}').stock.heavy === 0);
+  // Campaign affordability: first-clear income covers the late needs.
+  let income = 0;
+  for (const c of CHAMBERS) income += salvageForClear(c, 'A', true);
+  const needCost = 2 * ECONOMY.price.heavy + 2 * ECONOMY.price.heavy + ECONOMY.price.heavy + 3 * ECONOMY.price.floater + (ECONOMY.price.splitter + 2 * ECONOMY.price.heavy);
+  check('M4: campaign first-clear income covers the gated chambers\' specials',
+    income >= needCost, `income=${income} need=${needCost}`);
+  check('M4: prices force choices (cannot buy everything twice over)', income < needCost * 2);
+}
+{
+  // Stock consume/refund through the public inputs.
+  const sim = startChamber(3, 1, { stock: { floater: 1, heavy: 0, splitter: 0 } });
+  check('M4: placing a stocked special works and consumes stock',
+    placePiece(sim, 6, 4, 'floater') === 'ok' && sim.stock.floater === 0);
+  check('M4: placing a second special without stock is denied by name (nostock)',
+    placePiece(sim, 2, 4, 'floater') === 'nostock' && sim.deniedReason === 'nostock');
+  check('M4: removing a special refunds its stock',
+    removePiece(sim, 6, 4) === 'ok' && sim.stock.floater === 1);
+  check('M4: dominoes never touch stock', placePiece(sim, 2, 4) === 'ok' && sim.stock.floater === 1);
+  const bare = startChamber(1, 1);
+  check('M4: specials without an economy attached stay locked',
+    placePiece(bare, 2, 4, 'heavy') === 'locked');
+}
+{
+  // Water modifiers: heavy knocks through water, splitter sinks.
+  const c = CHAMBERS[2];
+  const heavyWet = simulateChain(c, pieceMap([
+    { x: 2, z: 4, dir: 'E' }, { x: 3, z: 4, dir: 'E' }, { x: 4, z: 4, dir: 'E', type: 'heavy' },
+    { x: 6, z: 4, dir: 'E', type: 'heavy' },
+  ]));
+  check('M4: a heavy struck on water knocks through (falls + jumps, rings both bells)',
+    heavyWet.cleared && heavyWet.events.some((e) => e.type === 'fall' && e.piece === 'heavy' && e.x === 6) &&
+    !heavyWet.events.some((e) => e.type === 'sink'));
+  const splitWet = simulateChain(c, pieceMap([
+    { x: 2, z: 4, dir: 'E' }, { x: 3, z: 4, dir: 'E' }, { x: 4, z: 4, dir: 'E' }, { x: 5, z: 4, dir: 'E' },
+    { x: 6, z: 4, dir: 'E', type: 'splitter' }, { x: 7, z: 4, dir: 'E' },
+  ]));
+  check('M4: a splitter struck on water still sinks',
+    !splitWet.cleared && splitWet.events.some((e) => e.type === 'sink' && e.piece === 'splitter'));
+  // solveSpecial certification for the gated set.
+  for (const [id, K] of [[8, 2], [9, 2], [10, 1], [12, 2]]) {
+    const s = solveSpecial(chamberById(id), K);
+    check(`M4: solveSpecial certifies chamber ${id} within budget with ≤${K} specials`,
+      s && s.pieces <= chamberById(id).budget && s.specials <= K, s ? `pieces=${s.pieces}` : 'null');
+  }
+  check('M4: solveSpecial with 0 specials cannot fit chamber 11', (() => {
+    const s = solveSpecial(chamberById(11), 0);
+    return !s || s.pieces > chamberById(11).budget;
+  })());
+}
+
 // --- feedback bundles (M3 feel pass) -----------------------------------------------------
 {
-  const EVENTS = ['place', 'rotate', 'remove', 'reset', 'topple', 'fall', 'ring', 'sink', 'stop', 'clear', 'chainend', 'denied', 'budget', 'waterplace'];
-  check('feedback bundles cover every event (incl. M3 budget + waterplace)', EVENTS.every((k) => FEEDBACK[k]));
+  const EVENTS = ['place', 'rotate', 'remove', 'reset', 'topple', 'fall', 'ring', 'sink', 'stop', 'clear', 'chainend', 'denied', 'budget', 'waterplace', 'buy', 'salvage'];
+  check('feedback bundles cover every event (incl. M3 budget + waterplace, M4 buy + salvage)', EVENTS.every((k) => FEEDBACK[k]));
   check('M3: sink is a medium-tier bundle (water feedback strength)',
     FEEDBACK.sink.tier === 'medium' && FEEDBACK.sink.particles >= 24 && FEEDBACK.sink.flash > 0);
   check('M3: ring/clear/topple carry flash + heavy particles',

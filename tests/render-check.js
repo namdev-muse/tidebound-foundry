@@ -1,4 +1,4 @@
-// Tidebound Foundry v0.3.0 — headless browser render check.
+// Tidebound Foundry v0.4.0 — headless browser render check.
 // Serves the game dir over local HTTP, loads it in a headless browser,
 // and asserts the M3 build by hook and by eye:
 //   - the menu renders over a LIVE 3D demo (a solver chain places +
@@ -149,7 +149,7 @@ try {
   const page = await newPage(context, 'menu');
   await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'domcontentloaded', timeout: 30000 });
   await page.waitForFunction(() => window.__foundry, null, { timeout: 30000 });
-  check('hook version is 0.3.0', await page.evaluate(() => window.__foundry.version === '0.3.0'),
+  check('hook version is 0.4.0', await page.evaluate(() => window.__foundry.version === '0.4.0'),
     await page.evaluate(() => window.__foundry.version));
   await page.waitForTimeout(1500);
   const menuText = await page.evaluate(() => document.body.innerText);
@@ -166,10 +166,10 @@ try {
   check('no version text on the player-facing menu', !/v0\.\d+\.\d+|0\.\d+\.\d+/.test(menuText), menuText.slice(0, 200));
   check('no engine text on the player-facing menu', !/three\.js|canvas 2d|webgl/i.test(menuText));
   check('menu lists 12 chambers', await page.evaluate(() => window.__foundry.chambers().length === 12));
-  check('chamber pars strictly increase 6,8,10..19 with budgets par+3 then par+2', await page.evaluate(() => {
+  check('chamber pars strictly increase 6,8,10..19; M4 budgets par+3/par+2 early, below par late', await page.evaluate(() => {
     const cs = window.__foundry.chambers();
     return cs.map((c) => c.par).join(',') === '6,8,10,11,12,13,14,15,16,17,18,19' &&
-      cs.map((c) => c.budget - c.par).join(',') === '3,2,2,2,2,2,2,2,2,2,2,2';
+      cs.map((c) => c.budget - c.par).join(',') === '3,2,2,2,2,2,2,-1,-4,-1,-6,-4';
   }), await page.evaluate(() => JSON.stringify(window.__foundry.chambers().map((c) => [c.par, c.budget]))));
   const demo1 = await page.evaluate(() => window.__foundry.info());
   check('live demo exists behind the menu', demo1.phase === 'menu', JSON.stringify(demo1));
@@ -205,11 +205,14 @@ try {
   check('Play starts chamber 1', await page.evaluate(() => window.__foundry.state.chamberId === 1));
   check('HUD is visible while playing', await page.evaluate(() => !document.getElementById('hud').classList.contains('hidden')));
   check('controls are visible while playing', await page.evaluate(() => !document.getElementById('controls').classList.contains('hidden')));
-  check('locked piece slots are visible in the tray (?)', await page.evaluate(() =>
+  check('M4: uncast piece slots show ? silhouettes in the tray (fresh save)', await page.evaluate(() =>
     ['splitter', 'heavy', 'floater'].every((t) => {
       const b = document.getElementById('btn-piece-' + t);
-      return b && b.disabled && b.textContent.trim() === '?';
+      return b && b.classList.contains('locked') && b.textContent.trim() === '?';
     })));
+  check('M4: HUD salvage readout is visible (⚙ 0 on a fresh save)', await page.evaluate(() =>
+    document.getElementById('hud-salvage').textContent.includes('⚙ 0')),
+    await page.evaluate(() => document.getElementById('hud-salvage').textContent));
   const audio = await page.evaluate(() => window.__foundry.audio());
   check('music loop runs after Play (audio live, scheduler on)', audio.hasAudio && audio.musicOn && audio.musicPlaying, JSON.stringify(audio));
   await page.waitForFunction(() => {
@@ -257,13 +260,13 @@ try {
     document.getElementById('hud-toast').textContent.includes('bell')),
     await page.evaluate(() => window.__foundry.info().lastDenied + ' / ' + document.getElementById('hud-toast').textContent));
   check('denied bundle fired (denied counter)', await page.evaluate(() => window.__foundry.feel().fxCounts.denied >= 1));
-  // Locked special via the public hook names its reason too.
-  check('placing a locked special is denied by name (locked)', await page.evaluate(() => {
+  // Unstocked special via the public hook names its reason too.
+  check('M4: placing an unstocked special is denied by name (nostock)', await page.evaluate(() => {
     window.__foundry.selectPiece('splitter');
     const out = window.__foundry.placeAt(0, 0);
     window.__foundry.selectPiece('domino');
-    return out === 'locked' && window.__foundry.info().lastDenied === 'locked' &&
-      document.getElementById('hud-toast').textContent.includes('not been cast');
+    return out === 'nostock' && window.__foundry.info().lastDenied === 'nostock' &&
+      document.getElementById('hud-toast').textContent.includes('Out of stock');
   }), await page.evaluate(() => document.getElementById('hud-toast').textContent));
 
   // Place the first domino by real canvas click, rotate it with the
@@ -345,6 +348,30 @@ try {
     ['S', 'A', 'B'].includes(window.__foundry.save.best[1].rank)));
   check('music lift rises with bells rung', await page.evaluate(() => window.__foundry.audio().lift >= 1),
     await page.evaluate(() => JSON.stringify(window.__foundry.audio())));
+  // M4 economy in the browser: the clear paid salvage, the complete
+  // screen names it, the cog pile grew in the world, and the
+  // workbench refuses a locked casting by name.
+  check('M4: clear paid salvage (30/bell + 20 + rank bonus)', await page.evaluate(() =>
+    window.__foundry.save.salvage >= 55 && window.__foundry.info().salvage === window.__foundry.save.salvage),
+    await page.evaluate(() => String(window.__foundry.save.salvage)));
+  check('M4: complete screen names the salvage earned', await page.evaluate(() =>
+    /Salvage earned: ⚙ \d+/.test(document.getElementById('complete-salvage').textContent)),
+    await page.evaluate(() => document.getElementById('complete-salvage').textContent));
+  check('M4: salvage bundle fired (salvage counter)', await page.evaluate(() => window.__foundry.feel().fxCounts.salvage >= 1));
+  check('M4: cog pile grew in the world (world-visible progression)', await page.evaluate(() =>
+    window.__foundry.feel().cogCount >= 1),
+    await page.evaluate(() => String(window.__foundry.feel().cogCount)));
+  await page.evaluate(() => window.__foundry.openWorkbench());
+  await page.waitForFunction(() => !document.getElementById('workbench').classList.contains('hidden'), null, { timeout: 5000 });
+  check('M4: workbench lists 3 castings with prices/stock', await page.evaluate(() =>
+    document.querySelectorAll('#workbench-list .workbench-item').length === 3 &&
+    document.getElementById('workbench-salvage').textContent.includes('salvage')));
+  check('M4: buying a locked casting is denied by name (locked)', await page.evaluate(() =>
+    window.__foundry.buy('floater') === 'locked' &&
+    document.getElementById('hud-toast').textContent.includes('not cast yet')),
+    await page.evaluate(() => document.getElementById('hud-toast').textContent));
+  await page.click('#btn-workbench-close');
+  await page.waitForFunction(() => document.getElementById('workbench').classList.contains('hidden'), null, { timeout: 5000 });
   await page.screenshot({ timeout: 120000, path: path.join(SHOTS_DIR, 'complete-1280x720.png') });
   console.log('render-check: complete shot captured');
   await page.evaluate(() => window.__foundry.quitToMenu());
@@ -444,9 +471,9 @@ try {
   check('chamber 12 HUD names Grand Casting', await pageL.evaluate(() =>
     document.getElementById('hud-chamber').textContent.includes('Grand Casting')),
     await pageL.evaluate(() => document.getElementById('hud-chamber').textContent));
-  check('chamber 12 has 3 bells, 21-piece budget, par-19 solution', await pageL.evaluate(() => {
+  check('chamber 12 has 3 bells, M4 15-piece budget (below domino par 19)', await pageL.evaluate(() => {
     const i = window.__foundry.info();
-    return i.bellsTotal === 3 && i.budget === 21 && window.__foundry.solution(12).length === 19;
+    return i.bellsTotal === 3 && i.budget === 15 && window.__foundry.solution(12).length === 19;
   }), await pageL.evaluate(() => JSON.stringify(window.__foundry.info())));
   check('chamber 12 water + iron render (2 water cells)', await pageL.evaluate(() =>
     window.__foundry.feel().waterVisible === 2 && window.__foundry.feel().bellsVisible === 3),
