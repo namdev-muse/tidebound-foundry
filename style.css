@@ -1,4 +1,4 @@
-/* Tidebound Foundry v0.3.0 — stamped-brass foundry UI kit.
+/* Tidebound Foundry v0.4.0 — stamped-brass foundry UI kit.
    Custom-authored for this game (user 2026-12-03, no generic
    defaults): blackened-iron plates with brass borders and rivet
    dots, engraved uppercase type, verdigris accents, warm lamplight
@@ -344,6 +344,30 @@ h3 { font-family: var(--stamp); color: var(--lamp); margin: 14px 0 6px; letter-s
   cursor: default; font-size: 1.2rem;
 }
 .piece-btn:disabled { opacity: 0.55; }
+/* M4 unlocked specials: named plates with a stock rivet-count. */
+.piece-btn.special { font-size: 0.82rem; min-width: 96px; }
+.piece-btn .stock-count {
+  display: inline-block; margin-left: 6px; padding: 0 6px;
+  border: 1px solid var(--brass); border-radius: 8px;
+  color: var(--brass-bright); font-size: 0.8rem; line-height: 1.5;
+}
+.piece-btn.out-of-stock { opacity: 0.6; }
+.piece-btn.out-of-stock .stock-count { color: var(--danger); border-color: var(--danger); }
+.hud-salvage { color: var(--lamp); font-weight: 800; }
+
+/* ---------- workbench (M4 economy) ---------- */
+.workbench-list { display: flex; flex-direction: column; gap: 10px; margin: 12px 0; }
+.workbench-item {
+  display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+  background: linear-gradient(180deg, rgba(42, 42, 46, 0.96), rgba(14, 28, 33, 0.96));
+  border: 1px solid rgba(176, 141, 87, 0.55); border-left: 5px solid var(--brass);
+  border-radius: 3px; padding: 10px 14px;
+}
+.workbench-item.locked-item { border-left-color: rgba(184, 168, 136, 0.35); opacity: 0.75; }
+.workbench-item .wb-name { font-family: var(--stamp); font-weight: 900; letter-spacing: 0.08em; text-transform: uppercase; color: var(--brass-bright); }
+.workbench-item .wb-desc { flex: 1 1 220px; color: var(--muted); font-size: 0.92rem; }
+.workbench-item .wb-stock { font-family: var(--stamp); font-weight: 800; color: var(--text); }
+.workbench-item .btn { padding: 8px 16px; font-size: 0.95rem; }
 /* TOPPLE: the big verdigris-capped brass hammer plate. */
 .topple-btn {
   pointer-events: auto; font: inherit; font-family: var(--stamp); font-weight: 900; letter-spacing: 0.16em;

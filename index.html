@@ -25,6 +25,7 @@
     <span id="hud-chamber">Chamber 1 — First Casting</span>
     <span id="hud-time">0:00</span>
     <span id="hud-score" class="hud-best">Score 0</span>
+    <span id="hud-salvage" class="hud-salvage" title="Salvage — spend it at the workbench">⚙ 0</span>
   </div>
   <div class="hud-mid">
     <span id="hud-bells">Bells 0/1</span>
@@ -45,9 +46,9 @@
     <span class="ctl-label">PIECE</span>
     <div class="ctl-row">
       <button id="btn-piece-domino" class="piece-btn selected" type="button" aria-label="Select domino piece">DOMINO</button>
-      <button id="btn-piece-splitter" class="piece-btn locked" type="button" aria-label="Locked piece" disabled>?</button>
-      <button id="btn-piece-heavy" class="piece-btn locked" type="button" aria-label="Locked piece" disabled>?</button>
-      <button id="btn-piece-floater" class="piece-btn locked" type="button" aria-label="Locked piece" disabled>?</button>
+      <button id="btn-piece-floater" class="piece-btn locked" type="button" aria-label="Floater piece">?</button>
+      <button id="btn-piece-heavy" class="piece-btn locked" type="button" aria-label="Heavy piece">?</button>
+      <button id="btn-piece-splitter" class="piece-btn locked" type="button" aria-label="Splitter piece">?</button>
     </div>
   </div>
   <div class="ctl-group">
@@ -70,11 +71,13 @@
     <div class="menu-col menu-actions">
       <button id="btn-play" class="btn primary" type="button">Play</button>
       <button id="btn-chambers" class="btn" type="button">Chambers</button>
+      <button id="btn-workbench" class="btn" type="button">Workbench</button>
       <button id="btn-howto" class="btn" type="button">How to Play</button>
       <button id="btn-settings" class="btn" type="button">Settings</button>
       <button id="btn-mute-menu" class="btn small" type="button">Sound: On</button>
       <p id="menu-best" class="menu-best"></p>
       <p id="menu-hint" class="menu-best"></p>
+      <p id="menu-salvage" class="menu-best"></p>
     </div>
     <div class="menu-col menu-setup">
       <div id="chamber-select" class="track-select" aria-label="Chamber select"></div>
@@ -101,14 +104,15 @@
       <li><strong>Click a cell</strong> to place the selected piece there (or move the brass cursor with arrows / WASD and press Space). The ghost shows where the piece will sit and which way it faces.</li>
       <li><strong>ROTATE</strong> (button or R) turns the ghost — or the piece under the cursor — 90°. <strong>REMOVE</strong> mode, right-click, or X takes a piece back. Pieces are limited by the chamber <strong>budget</strong>.</li>
       <li>Tap <strong>TOPPLE</strong> (or T): the starter hammer falls, and each domino knocks the next cell in its facing direction. <strong>Bells ring</strong> when struck and the chain passes through them. Ring <strong>every bell</strong> in one topple to clear the chamber.</li>
-      <li><strong>Water:</strong> a domino struck while standing on a flooded cell <strong>sinks</strong> and the chain dies. Route around the water. Iron blocks stop the chain dead.</li>
+      <li><strong>Water:</strong> a domino struck while standing on a flooded cell <strong>sinks</strong> and the chain dies. Route around the water — or cross it with a <strong>Floater</strong> (stands on water) or a <strong>Heavy</strong> (knocks through water, jumping two cells — mind the bell it might jump over). Iron blocks stop the chain dead.</li>
       <li><strong>RESET</strong> stands every piece back up (placements stay) so you can edit and topple again — failure is cheap. There is <strong>no chain preview</strong>: reading the topple is the skill.</li>
-      <li>Score: 1000 for the clear, 500 per bell, 100 per unused piece, plus a time bonus. Best score and rank (S/A/B) are saved per chamber; clearing unlocks the next. The <strong>?</strong> slots in the piece tray are special pieces the foundry hasn't cast yet.</li>
+      <li>Score: 1000 for the clear, 500 per bell, 100 per unused piece, plus a time bonus. Best score and rank (S/A/B) are saved per chamber; clearing unlocks the next.</li>
+      <li><strong>Salvage &amp; the workbench:</strong> rung bells pay brass salvage (⚙). Spend it at the <strong>Workbench</strong> on special pieces — <strong>Floater</strong> (stands on water), <strong>Heavy</strong> (jumps two cells, knocks through water), <strong>Splitter</strong> (falls three ways: forward and both sides). Placing spends one from stock; removing refunds it. From chamber 8 the piece budget no longer fits dominoes alone — your salvage choices decide the late game.</li>
     </ul>
     <h3>Controls</h3>
     <ul class="howto-list">
       <li>Mouse / touch: click a cell to place &middot; right-click removes</li>
-      <li>Arrows / WASD: move cursor &middot; Space / Enter: place &middot; R: rotate &middot; X: remove &middot; T: topple</li>
+      <li>Arrows / WASD: move cursor &middot; Space / Enter: place &middot; R: rotate &middot; X: remove &middot; T: topple &middot; 1–4: pick piece (domino / floater / heavy / splitter)</li>
       <li>P: pause &middot; M: mute &middot; Esc closes a panel</li>
     </ul>
     <button id="btn-howto-close" class="btn primary" type="button">Got it</button>
@@ -151,6 +155,18 @@
   </div>
 </div>
 
+<!-- Workbench: spend salvage on special pieces -->
+<div id="workbench" class="overlay hidden">
+  <div class="panel">
+    <h2>Workbench</h2>
+    <p class="tagline">Rung bells pay out brass salvage. Cast special pieces here — placing one spends it from your stock, taking it back refunds it. Late chambers are budgeted too tight for dominoes alone: choose well.</p>
+    <p id="workbench-salvage" class="big-score">⚙ 0 salvage</p>
+    <div id="workbench-list" class="workbench-list"></div>
+    <p id="workbench-note" class="set-hint"></p>
+    <button id="btn-workbench-close" class="btn primary" type="button">Back</button>
+  </div>
+</div>
+
 <!-- Chamber complete -->
 <div id="complete" class="overlay hidden">
   <div class="panel">
@@ -161,7 +177,9 @@
     <p id="complete-best" class="complete-best"></p>
     <p id="complete-rank" class="complete-best"></p>
     <p id="complete-rank-hint" class="complete-best rank-hint"></p>
+    <p id="complete-salvage" class="complete-best"></p>
     <button id="btn-next" class="btn primary" type="button">Next Chamber</button>
+    <button id="btn-workbench-complete" class="btn" type="button">Workbench</button>
     <button id="btn-replay" class="btn" type="button">Play Again</button>
     <button id="btn-menu-complete" class="btn" type="button">Main Menu</button>
   </div>

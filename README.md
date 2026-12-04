@@ -2,7 +2,7 @@
 
 A 3D domino-chain puzzle built with Three.js, set in a flooded brass foundry at lamplight. Tap-place brass dominoes on a floor of stone and water within a piece budget, rotate them in discrete 90° taps, then tap TOPPLE: the starter hammer falls, the chain runs cell by cell, and every cast-bronze bell in the chamber must ring in one topple. Placement + rotation is the skill.
 
-**Status: v0.3.0 — M3 feel & juice, live.** Play at https://namdev-muse.github.io/tidebound-foundry/ — 12 hand-crafted chambers with solver-certified pars strictly increasing 6→19, a deterministic chain sim, the water-sink and bell pass-through rules, special-piece sim rules (Splitter / Heavy / Floater) defined and unit-tested but locked in the UI until the M4 economy, a full feedback tier per event (sound + particles + shake + flash + pops + hit-stop within ~100ms), chain ripples that follow every knock, swinging bells with glint spray, a proper water splash, generative music that lifts audibly as bells ring, a live animated menu with a demo chain toppling behind the panels, and a custom stamped-brass UI kit.
+**Status: v0.4.0 — M4 depth systems, live.** Play at https://namdev-muse.github.io/tidebound-foundry/ — 12 hand-crafted chambers with solver-certified pars strictly increasing 6→19, a deterministic chain sim, the water-sink and bell pass-through rules, and a **salvage economy**: rung bells pay brass salvage, spent at the Workbench on special pieces (Floater stands on water, Heavy jumps two cells and knocks through water, Splitter falls three ways) with real allocation tradeoffs. Chambers 8–12 are budgeted below domino par, so domino-only play provably cannot clear them — the economy decides the late game. A salvage cog pile and a rack of owned specials sit on the workbench bench in the world. Plus: a full feedback tier per event, chain ripples, swinging bells, generative music that lifts as bells ring, a live animated menu, and a custom stamped-brass UI kit.
 
 ![Menu](docs/screenshots/menu-1280x720.png)
 ![Gameplay](docs/screenshots/gameplay-1280x720.png)
@@ -12,10 +12,10 @@ A 3D domino-chain puzzle built with Three.js, set in a flooded brass foundry at 
 - **Place**: click a cell (or move the brass cursor with arrows / WASD and press Space). The ghost piece shows where the domino will sit and which way it faces — placement feedback only, never an outcome preview.
 - **Rotate** (ROTATE button or R): turns the ghost — or the piece under the cursor — 90° clockwise. **Remove** (REMOVE mode, right-click, or X) takes a piece back. **Reset** stands every piece back up; placements stay, so failure is cheap.
 - **Topple** (TOPPLE button or T): the starter hammer falls onto the first piece. Each falling domino knocks the next cell in its facing direction. A bell struck by the chain **rings and lets the chain pass through**. Ring **every bell** in one topple to clear the chamber.
-- **Water**: a domino struck while standing on a flooded cell **sinks** and the chain dies there — with a full splash, ripples and a named cue. Placing on water warns you at once ("it will sink when struck"); the ghost tints teal over water. Route around the water. Iron blocks stop the chain dead; so does an empty cell.
-- **Budget**: every chamber limits how many pieces you may place (par+2 or par+3, where par is the solver-certified minimum). Denied placements name their reason — never silence.
+- **Water**: a domino struck while standing on a flooded cell **sinks** and the chain dies there — with a full splash, ripples and a named cue. Placing on water warns you at once ("it will sink when struck"); the ghost tints teal over water. Route around the water — or cross it with specials (below). Iron blocks stop the chain dead; so does an empty cell.
+- **Budget**: every chamber limits how many pieces you may place. Chambers 1–7 sit at par+2/par+3 (par = solver-certified domino minimum); chambers 8–12 sit **below** domino par — dominoes alone cannot fit. Denied placements name their reason — never silence.
 - Score: 1000 for the clear, 500 per bell, 100 per unused piece, plus a time bonus. Best score and rank (S/A/B) are saved per chamber; clearing unlocks the next.
-- The **?** slots in the piece tray are special pieces the foundry hasn't cast yet (Splitter, Heavy, Floater — their sim rules exist and are unit-tested; the M4 economy unlocks them).
+- **Salvage & special pieces**: rung bells pay salvage (⚙30/bell + ⚙20 clear + rank bonus; replays pay ⚙10/bell). Spend it at the **Workbench** (menu or after a clear) on **Floater** (⚙50, stands on water; unlocks after chamber 3), **Heavy** (⚙80, jumps two cells and knocks through water — a bell jumped over does not ring; after chamber 5) and **Splitter** (⚙110, falls forward + both sides at once, sinks on water; after chamber 7). Placing spends one from stock, removing refunds it. Keys 1–4 pick the piece. Your cog pile and rack of owned specials stand on the workbench bench in the 3D world.
 
 ## Chambers (12 chambers, M2 craft)
 
@@ -28,21 +28,21 @@ A 3D domino-chain puzzle built with Three.js, set in a flooded brass foundry at 
 | 5 | Iron Gallery | 2 | 14 | 12 | Iron pillars — weave north bell then south in one chain |
 | 6 | The Crossing | 2 | 15 | 13 | Flooded cross bars the straight line — route around (Floater seed) |
 | 7 | The Triangle | 3 | 16 | 14 | Three bells in a triangle — one chain visits all three |
-| 8 | Flooded Vault | 2 | 17 | 15 | Drowned vault block — skirt south, low bell, then climb (Floater seed) |
-| 9 | Serpent Run | 2 | 18 | 16 | Iron walls force a serpent — north, south, north again |
-| 10 | Twin Lanes | 3 | 19 | 17 | U-loop: east on top, around the end, west on bottom (Splitter seed) |
-| 11 | The Causeway | 2 | 20 | 18 | Dry causeway through a water field — east, north, west (Floater seed) |
-| 12 | Grand Casting | 3 | 21 | 19 | Finale: iron + water + three bells — west/north, east across top, south |
+| 8 | Flooded Vault | 2 | 14 | 15 | Drowned vault block — budget below par: cross the water with Floaters/Heavies |
+| 9 | Serpent Run | 2 | 12 | 16 | Iron serpent — Heavy jumps shorten the legs (mind the jumped bell) |
+| 10 | Twin Lanes | 3 | 16 | 17 | U-loop too long for the budget — jump the iron spine or fork the lanes |
+| 11 | The Causeway | 2 | 12 | 18 | The dry causeway cannot fit — cross the water field itself on Floaters |
+| 12 | Grand Casting | 3 | 15 | 19 | Finale: fork the top row with a Splitter, jump the gaps, cross the water |
 
-Pars are certified by a Dijkstra solver over chain-head states and replayed through the public `placePiece`/`rotatePiece`/`topple` inputs in the bot harness. Budgets sit at par+2/par+3 so random placement cannot flail into a win.
+Pars are certified by a Dijkstra solver over chain-head states and replayed through the public `placePiece`/`rotatePiece`/`topple` inputs in the bot harness. Early budgets sit at par+2/par+3 so random placement cannot flail into a win; late budgets sit below par so the salvage economy is load-bearing (the decision bot proves a solvent campaign clears all 12).
 
 ## Chain rules (documented, deterministic)
 
 - A struck domino falls in its facing direction and triggers the cell in front of it.
 - A bell rings when struck; the chain continues past it to the next cell in the same direction.
-- A normal domino (or splitter/heavy) on water **sinks** when struck — chain stops. A **floater** stands on water and falls normally.
-- **Splitter** (locked in M1 UI): when struck, triggers three cells — forward, left-perpendicular, right-perpendicular — in that order.
-- **Heavy** (locked in M1 UI): when struck, triggers the cell **two ahead**, jumping over the adjacent cell (a bell jumped over does not ring).
+- A normal domino (or splitter) on water **sinks** when struck — chain stops. A **floater** stands on water and falls normally. A **heavy** knocks **through** water: struck on a flooded cell it still falls and jumps.
+- **Splitter**: when struck, triggers three cells — forward, left-perpendicular, right-perpendicular — in that order.
+- **Heavy**: when struck, triggers the cell **two ahead**, jumping over the adjacent cell (a bell jumped over does not ring).
 - Every piece falls at most once per topple; a chain that reaches a fallen piece stops.
 - No oracle: no chain preview, no "will it ring" indicator. The topple animation is the feedback.
 
@@ -67,10 +67,12 @@ npm test            # smoke + bot gates
 npm run smoke       # sim rules: chain propagation, bell pass-through, water
                     # sink, splitter/heavy/floater, budget denials, score/
                     # rank/save, par certification, M3 feedback bundles,
-                    # version 0.3.0
-npm run bot         # anti-slop gates: solver clears all 12 chambers in
-                    # exactly par via public inputs; random placement
-                    # 0/50 per chamber; straight-line spam fails 2-12;
+                    # M4 economy (salvage/stock/unlocks/water modifiers),
+                    # version 0.4.0
+npm run bot         # anti-slop gates: solver clears chambers 1-7 in par;
+                    # domino-only cannot fit 8-12 (M4 gate); decision bot
+                    # earns/buys/clears all 12 solvent; random + random-
+                    # specials 0/50; straight-line spam fails 2-12;
                     # no-input never clears
 npm run render-check  # headless Chromium: menu over live demo, real-click
                       # place/rotate/topple clears chamber 1, denied names
@@ -86,10 +88,10 @@ npm run serve         # local server on port 8952
 - `?chamber=N` jumps straight into chamber N; `?unlock=1` unlocks all chambers; `?seed=N` fixes the run seed.
 - `window.__foundry` exposes `version`, `state`, `chambers()`, `solution(n)`, `startChamber(n)`, `placeAt(x,z)`, `rotateAt(x,z)`, `removeAt(x,z)`, `topple()`, `reset()`, `autopilot(on)`, `info()`, `feel()`, `audio()`, `fps()`, `cellScreen(x,z)` for tests and playtests.
 
-## Known issues (v0.3.0)
+## Known issues (v0.4.0)
 
-- **M3 feel & juice.** Full feedback tiers, chain ripples, bell swing/glint, water splash, music lift and the M2 nits (water warning, ghost on denied cells, HUD spacing) are in — the depth systems (salvage economy) and graphics max-out land in M4–M5 of the sprint.
-- **Special pieces are locked.** Splitter / Heavy / Floater rules exist in the sim and are unit-tested, but the UI shows them as "?" slots; the M4 salvage economy unlocks them.
+- **M4 depth systems.** The salvage economy, special pieces, water modifiers and below-par late budgets are in — the graphics/menu max-out lands in M5 of the sprint.
+- **Late budgets are tight by design.** Chambers 8–12 cannot be cleared with dominoes alone; if you reach them without salvage, replay earlier chambers (⚙10/bell) or chase better ranks (rank bonus) to afford the castings.
 - **Portrait framing.** On tall phone aspect ratios the 12-wide floor fits the width, leaving vertical bands above/below — a geometry limit of fitting a wide floor in a narrow viewport.
 
 ## License

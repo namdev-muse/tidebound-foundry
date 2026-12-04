@@ -1,4 +1,4 @@
-// Tidebound Foundry v0.3.0 — pure simulation core (no DOM, no Three.js).
+// Tidebound Foundry v0.4.0 — pure simulation core (no DOM, no Three.js).
 //
 // A 3D domino-chain puzzle: brass dominoes stand on a flooded foundry
 // floor (a 12x9 grid of dry stone, water, fixed iron blocks, bells and
@@ -13,22 +13,28 @@
 //    cell in front of it.
 //  - A bell struck by the chain rings, and the chain continues past
 //    it to the next cell in the same direction (bell pass-through).
-//  - A normal domino / splitter / heavy standing on water SINKS when
+//  - A normal domino / splitter standing on water SINKS when
 //    struck — the chain stops there. A floater stands on water and
-//    falls normally.
+//    falls normally. A heavy is massive enough to knock THROUGH
+//    water: struck on a flooded cell it still falls and jumps
+//    (M4 water modifier — Heavy trades jump risk for water reach).
 //  - A domino falling toward an empty cell, a water cell with no
 //    piece, an iron block, the hammer, or off the grid stops the
 //    chain. A piece already fallen (or sunk) stops the chain too:
 //    every piece falls at most once per topple.
-//  - Special pieces (sim rules defined + unit-tested in M1, LOCKED in
-//    the UI until the M4 economy unlocks them):
+//  - Special pieces (sim rules defined + unit-tested in M1; M4
+//    unlocks them through the salvage economy — bells rung earn
+//    salvage, salvage buys stock, placing consumes stock):
 //      splitter — when struck, triggers THREE cells: forward (its
 //        facing), left-perpendicular and right-perpendicular,
-//        resolved in that order.
+//        resolved in that order. Sinks on water like a domino.
 //      heavy — when struck, triggers the cell TWO ahead, jumping
 //        over the adjacent cell (which is not triggered — a bell
-//        jumped over does not ring).
+//        jumped over does not ring). Knocks through water.
 //      floater — a domino that works on water.
+//    Late chambers (8–12) are budgeted BELOW the domino-only par:
+//    dominoes alone cannot fit, so the economy is load-bearing,
+//    not decoration. The decision bot proves it (tests/bot.js).
 //  - NO oracle: nothing here predicts the chain outcome for the
 //    player. The ghost shows placement + facing only; the topple
 //    animation is the feedback (Orbit lesson).
@@ -41,7 +47,7 @@
 // (near..far). Directions: N (0,-1), E (1,0), S (0,1), W (-1,0);
 // rotation is clockwise N->E->S->W.
 
-export const VERSION = '0.3.0';
+export const VERSION = '0.4.0';
 
 // ---------------------------------------------------------------- helpers
 export function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
@@ -74,8 +80,43 @@ export function rotateDir(dir, steps = 1) {
 export function cellKey(x, z) { return x + ',' + z; }
 
 export const PIECE_TYPES = ['domino', 'splitter', 'heavy', 'floater'];
-export const LOCKED_TYPES = ['splitter', 'heavy', 'floater']; // M4 unlocks via economy
+export const SPECIAL_TYPES = ['splitter', 'heavy', 'floater'];
+export const LOCKED_TYPES = SPECIAL_TYPES; // legacy alias (M1–M3 name)
 export const PIECE_NAMES = { domino: 'Domino', splitter: 'Splitter', heavy: 'Heavy', floater: 'Floater' };
+
+// ---------------------------------------------------------------- economy (M4)
+// Bells rung earn salvage; salvage buys special-piece stock at the
+// workbench. Prices force allocation choices: the campaign pays out
+// roughly 1,100 salvage on first clears, and the late chambers need
+// ~10 specials — you cannot buy everything, so WHICH pieces you cast
+// is a real decision. Specials unlock one at a time (teach at first
+// contact): Floater after chamber 3, Heavy after 5, Splitter after 7.
+export const ECONOMY = {
+  salvagePerBell: 30,
+  clearBonus: 20,
+  rankBonus: { S: 30, A: 15, B: 5 },
+  replayPerBell: 10, // re-clearing a chamber pays a trickle, never a farm
+  price: { floater: 50, heavy: 80, splitter: 110 },
+  unlockAfter: { floater: 3, heavy: 5, splitter: 7 }, // chamber id that must be cleared
+};
+export function isSpecialUnlocked(save, type) {
+  if (!SPECIAL_TYPES.includes(type)) return true;
+  const after = ECONOMY.unlockAfter[type];
+  return !!(save && save.best && save.best[after] && save.best[after].rank);
+}
+export function salvageForClear(chamber, rank, firstClear) {
+  if (!firstClear) return chamber.bells.length * ECONOMY.replayPerBell;
+  return chamber.bells.length * ECONOMY.salvagePerBell + ECONOMY.clearBonus + (ECONOMY.rankBonus[rank] || 0);
+}
+export function buyPiece(save, type) {
+  if (!SPECIAL_TYPES.includes(type)) return 'badtype';
+  if (!isSpecialUnlocked(save, type)) return 'locked';
+  const price = ECONOMY.price[type];
+  if ((save.salvage || 0) < price) return 'poor';
+  save.salvage -= price;
+  save.stock[type] = (save.stock[type] || 0) + 1;
+  return 'ok';
+}
 
 export const SCORE = {
   clear: 1000,
@@ -257,10 +298,11 @@ export const CHAMBERS = [
   parseChamber({
     id: 8,
     name: 'Flooded Vault',
-    hint: 'The vault floor is drowned. Skirt the water to the south, ring the low bell, then climb to the high one.',
+    hint: 'The vault floor is drowned and the piece budget is tight — dominoes alone no longer fit. A Floater crosses the water; a Heavy knocks through it. Spend your salvage.',
     accent: '#14586e',
     par: 15,
-    budget: 17, // par+2 (M4 seed: drowned vault a Floater would cross)
+    needs: 'floater or heavy (water crossing)',
+    budget: 14, // M4: BELOW domino par 15 — specials required (K2 special solve = 13)
     parTime: 320,
     parScore: 3480,
     hammerDir: 'E',
@@ -279,10 +321,11 @@ export const CHAMBERS = [
   parseChamber({
     id: 9,
     name: 'Serpent Run',
-    hint: 'Iron walls force a serpent. North around the first, south around the second, north again to the far bell.',
+    hint: 'Iron walls force a serpent — and the budget no longer fits the long way round. A Heavy jumps a cell: mind the bell it might jump OVER.',
     accent: '#a44a3f',
     par: 16,
-    budget: 18, // par+2
+    needs: 'heavy (jump the serpent legs)',
+    budget: 12, // M4: BELOW domino par 16 — specials required (K2 special solve = 10)
     parTime: 340,
     parScore: 3560,
     hammerDir: 'E',
@@ -301,10 +344,11 @@ export const CHAMBERS = [
   parseChamber({
     id: 10,
     name: 'Twin Lanes',
-    hint: 'Twin lanes, one chain: east along the top, around the end, then west along the bottom. Every bell on the way must ring.',
+    hint: 'Twin lanes, one chain — but the full U-loop no longer fits the budget. Shorten a leg with a Heavy, or fork the lanes with a Splitter.',
     accent: '#f2d492',
     par: 17,
-    budget: 19, // par+2 (M4 seed: U-loop junction a Splitter would fork)
+    needs: 'heavy or splitter (shorten/fork the U-loop)',
+    budget: 16, // M4: BELOW domino par 17 — specials required (K1 special solve = 14)
     parTime: 360,
     parScore: 4140,
     hammerDir: 'E',
@@ -323,10 +367,11 @@ export const CHAMBERS = [
   parseChamber({
     id: 11,
     name: 'The Causeway',
-    hint: 'Only the causeway is dry. East along the bottom, north at the end, west along the top — mind the water on both sides.',
+    hint: 'Only the causeway is dry — and it is far too long for this budget. Cross the water field itself: Floaters stand where dominoes sink.',
     accent: '#3a7ca5',
     par: 18,
-    budget: 20, // par+2 (M4 seed: water field a Floater would shortcut)
+    needs: 'floaters (cross the water field)',
+    budget: 12, // M4: FAR below domino par 18 — floater crossing solves in 10
     parTime: 380,
     parScore: 3720,
     hammerDir: 'E',
@@ -345,10 +390,11 @@ export const CHAMBERS = [
   parseChamber({
     id: 12,
     name: 'Grand Casting',
-    hint: 'The Grand Casting: iron, water and three bells. West and north first, east across the top, then south to the last bell.',
+    hint: 'The Grand Casting: iron, water and three bells — and a budget that demands everything you have cast. Fork the top row, jump the gaps, cross the water.',
     accent: '#ffd166',
     par: 19,
-    budget: 21, // par+2 (M4 seeds: water gap + top junction)
+    needs: 'mixed specials (fork + jump + cross)',
+    budget: 15, // M4: BELOW domino par 19 — specials required (K2 special solve = 13)
     parTime: 400,
     parScore: 4300,
     hammerDir: 'E',
@@ -411,7 +457,10 @@ export function simulateChain(chamber, pieces) {
       return;
     }
     if (fallen.has(key) || sunk.has(key)) { events.push({ type: 'stop', x, z, dir, reason: 'down' }); return; }
-    if (cell === CELL.WATER && piece.type !== 'floater') {
+    // Water rule (M4 modifier): dominoes and splitters sink on
+    // water; floaters stand on it; heavies knock THROUGH it (mass
+    // carries the fall across the flooded cell, jump included).
+    if (cell === CELL.WATER && piece.type !== 'floater' && piece.type !== 'heavy') {
       sunk.add(key);
       events.push({ type: 'sink', x, z, dir, piece: piece.type });
       return;
@@ -474,7 +523,10 @@ export function solveChamber(chamber) {
   push(start, 0);
   let goalKey = null;
   let goalCost = Infinity;
-  const maxCost = chamber.budget + 4;
+  // Search bound is independent of the piece budget: M4 late
+  // budgets sit BELOW domino par on purpose, and par must still
+  // certify (the gap between par and budget is the economy gate).
+  const maxCost = 30;
   for (let cost = 0; cost <= maxCost; cost++) {
     const bucket = buckets.get(cost) || [];
     for (const s of bucket) {
@@ -517,6 +569,147 @@ export function solveChamber(chamber) {
   return { placements, pieces: placements.length, cleared: true };
 }
 
+// Minimum-pieces solver allowing up to maxSpecials single-path
+// specials (heavy / floater; splitter branching is certified by
+// the curated solutions below + simulateChain). Heavy on water
+// falls (M4 rule). Returns null when no reuse-free solution exists
+// within the special cap. Used by tests to certify that late
+// budgets are reachable WITH specials and unreachable without.
+export function solveSpecial(chamber, maxSpecials) {
+  const bellAt = new Map(chamber.bells.map((b) => [cellKey(b.x, b.z), b.index]));
+  const fullMask = (1 << chamber.bells.length) - 1;
+  const h = chamber.hammer;
+  const hd = DIRS[h.dir];
+  const start = { x: h.x + hd.x, z: h.z + hd.z, dir: h.dir, mask: 0, sp: 0 };
+  const keyOf = (s) => `${s.x},${s.z},${s.dir},${s.mask},${s.sp}`;
+  const dist = new Map();
+  const prev = new Map();
+  const buckets = new Map();
+  function push(state, cost) {
+    const k = keyOf(state);
+    if (dist.has(k) && dist.get(k) <= cost) return;
+    dist.set(k, cost);
+    if (!buckets.has(cost)) buckets.set(cost, []);
+    buckets.get(cost).push(state);
+  }
+  push(start, 0);
+  let goalKey = null;
+  let goalCost = Infinity;
+  for (let cost = 0; cost <= 30; cost++) {
+    const bucket = buckets.get(cost) || [];
+    for (const s of bucket) {
+      if (dist.get(keyOf(s)) !== cost) continue;
+      if (s.mask === fullMask && cost < goalCost) { goalKey = keyOf(s); goalCost = cost; }
+      const cell = cellAt(chamber, s.x, s.z);
+      if (cell === null || cell === CELL.IRON || cell === CELL.HAMMER) continue;
+      if (cell === CELL.BELL) {
+        const bi = bellAt.get(cellKey(s.x, s.z));
+        const d = DIRS[s.dir];
+        const next = { x: s.x + d.x, z: s.z + d.z, dir: s.dir, mask: s.mask | (1 << bi), sp: s.sp };
+        const nk = keyOf(next);
+        if (!dist.has(nk) || dist.get(nk) > cost) prev.set(nk, { fromKey: keyOf(s), placement: null });
+        push(next, cost);
+        continue;
+      }
+      const onWater = cell === CELL.WATER;
+      for (const f of DIR_ORDER) {
+        const d = DIRS[f];
+        if (!onWater) {
+          const next = { x: s.x + d.x, z: s.z + d.z, dir: f, mask: s.mask, sp: s.sp };
+          const nk = keyOf(next);
+          if (!dist.has(nk) || dist.get(nk) > cost + 1) prev.set(nk, { fromKey: keyOf(s), placement: { x: s.x, z: s.z, dir: f, type: 'domino' } });
+          push(next, cost + 1);
+        }
+        if (s.sp < maxSpecials) {
+          const nf = { x: s.x + d.x, z: s.z + d.z, dir: f, mask: s.mask, sp: s.sp + 1 };
+          const nkf = keyOf(nf);
+          if (!dist.has(nkf) || dist.get(nkf) > cost + 1) prev.set(nkf, { fromKey: keyOf(s), placement: { x: s.x, z: s.z, dir: f, type: 'floater' } });
+          push(nf, cost + 1);
+          const nh = { x: s.x + 2 * d.x, z: s.z + 2 * d.z, dir: f, mask: s.mask, sp: s.sp + 1 };
+          const nkh = keyOf(nh);
+          if (!dist.has(nkh) || dist.get(nkh) > cost + 1) prev.set(nkh, { fromKey: keyOf(s), placement: { x: s.x, z: s.z, dir: f, type: 'heavy' } });
+          push(nh, cost + 1);
+        }
+      }
+    }
+    if (goalKey !== null && cost >= goalCost) break;
+  }
+  if (goalKey === null) return null;
+  const placements = [];
+  let k = goalKey;
+  const guard = new Set();
+  while (prev.has(k) && !guard.has(k)) {
+    guard.add(k);
+    const p = prev.get(k);
+    if (p.placement) placements.unshift(p.placement);
+    k = p.fromKey;
+  }
+  if (new Set(placements.map((p) => cellKey(p.x, p.z))).size !== placements.length) return null; // cell reuse is not a real placement set
+  const map = new Map(placements.map((p) => [cellKey(p.x, p.z), { type: p.type, dir: p.dir }]));
+  if (!simulateChain(chamber, map).cleared) return null;
+  return { placements, pieces: placements.length, specials: placements.filter((p) => p.type !== 'domino').length };
+}
+
+// Curated special solutions for the M4-gated chambers (8–12),
+// verified by simulateChain in the smoke tests and replayed through
+// the public inputs by the decision bot. Ch11 crosses the water
+// field on floaters; Ch12 forks the top row with a splitter.
+export const SPECIAL_SOLUTIONS = {
+  8: [
+    { x: 2, z: 4, dir: 'E', type: 'domino' }, { x: 3, z: 4, dir: 'E', type: 'domino' },
+    { x: 4, z: 4, dir: 'S', type: 'heavy' }, { x: 4, z: 6, dir: 'S', type: 'heavy' },
+    { x: 4, z: 8, dir: 'E', type: 'domino' }, { x: 5, z: 8, dir: 'E', type: 'domino' },
+    { x: 6, z: 8, dir: 'E', type: 'domino' }, { x: 7, z: 8, dir: 'E', type: 'domino' },
+    { x: 8, z: 8, dir: 'E', type: 'domino' }, { x: 9, z: 8, dir: 'N', type: 'domino' },
+    { x: 9, z: 6, dir: 'N', type: 'domino' }, { x: 9, z: 5, dir: 'N', type: 'domino' },
+    { x: 9, z: 4, dir: 'E', type: 'domino' },
+  ],
+  9: [
+    { x: 2, z: 4, dir: 'E', type: 'heavy' }, { x: 4, z: 4, dir: 'S', type: 'domino' },
+    { x: 4, z: 5, dir: 'S', type: 'domino' }, { x: 4, z: 6, dir: 'E', type: 'domino' },
+    { x: 6, z: 6, dir: 'N', type: 'domino' }, { x: 6, z: 5, dir: 'E', type: 'domino' },
+    { x: 7, z: 5, dir: 'N', type: 'domino' }, { x: 7, z: 4, dir: 'E', type: 'domino' },
+    { x: 8, z: 4, dir: 'E', type: 'heavy' }, { x: 10, z: 4, dir: 'E', type: 'domino' },
+  ],
+  10: [
+    // One Heavy jumps the iron spine: south lane first (bell rings
+    // on the way west), up the west edge, then east along the top.
+    // 14 pieces ≤ budget 16; the domino U-loop needs 17.
+    { x: 2, z: 3, dir: 'S', type: 'heavy' }, { x: 2, z: 5, dir: 'W', type: 'domino' },
+    { x: 0, z: 5, dir: 'N', type: 'domino' }, { x: 0, z: 4, dir: 'N', type: 'domino' },
+    { x: 0, z: 3, dir: 'N', type: 'domino' }, { x: 0, z: 2, dir: 'E', type: 'domino' },
+    { x: 1, z: 2, dir: 'E', type: 'domino' }, { x: 2, z: 2, dir: 'E', type: 'domino' },
+    { x: 3, z: 2, dir: 'S', type: 'domino' }, { x: 3, z: 3, dir: 'E', type: 'domino' },
+    { x: 5, z: 3, dir: 'E', type: 'domino' }, { x: 6, z: 3, dir: 'E', type: 'domino' },
+    { x: 7, z: 3, dir: 'E', type: 'domino' }, { x: 8, z: 3, dir: 'E', type: 'domino' },
+  ],
+  11: [
+    // East to the low bell (pass-through continues east), turn
+    // north at x=6, cross the water field on floaters, west to the
+    // high bell. 10 pieces, 3 floaters — the causeway route (18)
+    // cannot fit the budget of 12.
+    { x: 2, z: 6, dir: 'E', type: 'domino' }, { x: 3, z: 6, dir: 'E', type: 'domino' },
+    { x: 4, z: 6, dir: 'E', type: 'domino' }, { x: 6, z: 6, dir: 'N', type: 'domino' },
+    { x: 6, z: 5, dir: 'N', type: 'floater' }, { x: 6, z: 4, dir: 'N', type: 'floater' },
+    { x: 6, z: 3, dir: 'N', type: 'floater' },
+    { x: 6, z: 2, dir: 'W', type: 'domino' }, { x: 5, z: 2, dir: 'W', type: 'domino' },
+    { x: 4, z: 2, dir: 'W', type: 'domino' },
+  ],
+  12: [
+    // Splitter fork: climb the middle, fork east+west along the top
+    // row from one Splitter, east branch dives south to the last
+    // bell. 14 pieces ≤ budget 15; dominoes alone need 19.
+    { x: 2, z: 4, dir: 'E', type: 'domino' }, { x: 3, z: 4, dir: 'E', type: 'heavy' },
+    { x: 5, z: 4, dir: 'N', type: 'domino' }, { x: 5, z: 3, dir: 'N', type: 'domino' },
+    { x: 5, z: 2, dir: 'N', type: 'domino' }, { x: 5, z: 1, dir: 'N', type: 'domino' },
+    { x: 5, z: 0, dir: 'S', type: 'splitter' },
+    { x: 6, z: 0, dir: 'E', type: 'domino' }, { x: 7, z: 0, dir: 'E', type: 'domino' },
+    { x: 9, z: 0, dir: 'S', type: 'domino' }, { x: 9, z: 1, dir: 'S', type: 'heavy' },
+    { x: 9, z: 3, dir: 'S', type: 'domino' },
+    { x: 4, z: 0, dir: 'W', type: 'domino' }, { x: 3, z: 0, dir: 'W', type: 'domino' },
+  ],
+};
+
 // ---------------------------------------------------------------- run state
 export function createSim(chamber, seed = 1, opts = {}) {
   return {
@@ -531,7 +724,11 @@ export function createSim(chamber, seed = 1, opts = {}) {
     lastResult: null,
     events: [],
     deniedReason: 'none',
-    allowSpecials: !!opts.allowSpecials, // tests only in M1 (UI keeps specials locked)
+    allowSpecials: !!opts.allowSpecials, // tests: unlimited specials (bypasses stock)
+    // M4 economy: a live copy of the player's special-piece stock.
+    // Placing a special consumes 1, removing refunds 1. Null = no
+    // economy attached (specials stay locked unless allowSpecials).
+    stock: opts.stock ? { splitter: 0, heavy: 0, floater: 0, ...opts.stock } : null,
     seed: seed >>> 0,
   };
 }
@@ -570,7 +767,10 @@ export function placePiece(sim, x, z, type = 'domino', dir = 'E') {
   if (sim.phase === 'won') return deny(sim, 'over', x, z);
   if (sim.phase === 'toppling') return deny(sim, 'toppling', x, z);
   if (!PIECE_TYPES.includes(type)) return deny(sim, 'badtype', x, z);
-  if (LOCKED_TYPES.includes(type) && !sim.allowSpecials) return deny(sim, 'locked', x, z);
+  if (SPECIAL_TYPES.includes(type) && !sim.allowSpecials) {
+    if (!sim.stock) return deny(sim, 'locked', x, z);
+    if ((sim.stock[type] || 0) <= 0) return deny(sim, 'nostock', x, z);
+  }
   if (!DIR_ORDER.includes(dir)) return deny(sim, 'baddir', x, z);
   const cell = cellAt(sim.chamber, x, z);
   if (cell === null) return deny(sim, 'oob', x, z);
@@ -581,6 +781,7 @@ export function placePiece(sim, x, z, type = 'domino', dir = 'E') {
   if (sim.pieces.size >= sim.chamber.budget) return deny(sim, 'budget', x, z);
   autoResetIfFallen(sim);
   sim.pieces.set(cellKey(x, z), { x, z, type, dir, fallen: false, sunk: false });
+  if (SPECIAL_TYPES.includes(type) && sim.stock && !sim.allowSpecials) sim.stock[type] -= 1;
   sim.deniedReason = 'none';
   pushEvent(sim, 'place', x, z, { piece: type, dir });
   if (cell === CELL.WATER) pushEvent(sim, 'waterplace', x, z, { piece: type });
@@ -606,7 +807,9 @@ export function removePiece(sim, x, z) {
   if (sim.phase === 'toppling') return deny(sim, 'toppling', x, z);
   if (!sim.pieces.has(cellKey(x, z))) return deny(sim, 'empty', x, z);
   autoResetIfFallen(sim);
+  const removed = sim.pieces.get(cellKey(x, z));
   sim.pieces.delete(cellKey(x, z));
+  if (removed && SPECIAL_TYPES.includes(removed.type) && sim.stock && !sim.allowSpecials) sim.stock[removed.type] += 1;
   sim.deniedReason = 'none';
   pushEvent(sim, 'remove', x, z, {});
   return 'ok';
@@ -699,6 +902,8 @@ export function defaultSave() {
   return {
     version: 1,
     unlocked: 1,
+    salvage: 0, // M4 economy balance (brass cogs)
+    stock: { splitter: 0, heavy: 0, floater: 0 }, // M4 special-piece inventory
     best: {},
     settings: {
       volume: 60,
@@ -723,6 +928,12 @@ export function parseSave(text) {
     const data = JSON.parse(text);
     if (!data || typeof data !== 'object') return base;
     if (typeof data.unlocked === 'number') base.unlocked = clamp(Math.floor(data.unlocked), 1, CHAMBERS.length);
+    if (typeof data.salvage === 'number') base.salvage = Math.max(0, Math.floor(data.salvage));
+    if (data.stock && typeof data.stock === 'object') {
+      for (const t of SPECIAL_TYPES) {
+        if (typeof data.stock[t] === 'number') base.stock[t] = Math.max(0, Math.floor(data.stock[t]));
+      }
+    }
     if (data.best && typeof data.best === 'object') {
       for (const [k, v] of Object.entries(data.best)) {
         if (v && typeof v.score === 'number') {
@@ -776,4 +987,6 @@ export const FEEDBACK = {
   denied: { tier: 'small', trauma: 0.14, hitStop: 0, sfx: 'denied', particles: 6, flash: 0 },
   budget: { tier: 'small', trauma: 0.18, hitStop: 0, sfx: 'denied', particles: 8, flash: 0 },
   waterplace: { tier: 'small', trauma: 0.10, hitStop: 0, sfx: 'waterplace', particles: 10, flash: 0 },
+  buy: { tier: 'small', trauma: 0.12, hitStop: 0, sfx: 'buy', particles: 10, flash: 0 },
+  salvage: { tier: 'small', trauma: 0.10, hitStop: 0, sfx: 'salvage', particles: 12, flash: 0 },
 };

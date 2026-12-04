@@ -1,4 +1,4 @@
-// Tidebound Foundry v0.3.0 — Three.js presentation layer.
+// Tidebound Foundry v0.4.0 — Three.js presentation layer.
 // Pure sim lives in physics.js (no DOM, no Three.js). This file owns
 // rendering, input, audio, game feel and the screen stack.
 //
@@ -16,6 +16,8 @@ import {
   rankFor, recordBest, isChamberUnlocked,
   defaultSave, parseSave, serializeSave,
   FEEDBACK, clamp, mulberry32, SCORE,
+  ECONOMY, SPECIAL_TYPES, PIECE_NAMES, isSpecialUnlocked, salvageForClear, buyPiece,
+  SPECIAL_SOLUTIONS,
 } from './physics.js';
 
 const SAVE_KEY = 'tidebound-foundry-save-v1';
@@ -64,7 +66,7 @@ const state = {
   selectedChamber: 1,
   seedCounter: 1,
 };
-const fxCounts = { place: 0, rotate: 0, remove: 0, reset: 0, topple: 0, fall: 0, ring: 0, sink: 0, stop: 0, clear: 0, chainend: 0, denied: 0, budget: 0, waterplace: 0 };
+const fxCounts = { place: 0, rotate: 0, remove: 0, reset: 0, topple: 0, fall: 0, ring: 0, sink: 0, stop: 0, clear: 0, chainend: 0, denied: 0, budget: 0, waterplace: 0, buy: 0, salvage: 0 };
 
 // Chain animation timeline (built from sim.lastResult.events on topple).
 const anim = { active: false, t: 0, items: [], total: 0, onDone: null };
@@ -169,6 +171,8 @@ function playSfx(name, opt = {}) {
     case 'denied': tone(150, 0.14, 'square', 0.12, 95); tone(110, 0.1, 'square', 0.08, 80, 0.06); break;
     case 'ui': tone(560, 0.06, 'square', 0.07, 740); break;
     case 'clear': [659, 880, 1180, 1568, 1975].forEach((f, i) => tone(f, 0.4, 'sine', 0.16, null, i * 0.09)); tone(1180, 1.1, 'sine', 0.12, null, 0.45); tone(1180 * 2.76, 0.6, 'sine', 0.05, null, 0.45); break;
+    case 'buy': tone(2100, 0.06, 'square', 0.08, 1500); tone(2600, 0.05, 'square', 0.06, 1900, 0.05); noiseBurst(0.05, 0.06, 0.02, 3500); tone(520, 0.09, 'triangle', 0.08, 380, 0.03); break; // cog clink x2 + cast thud
+    case 'salvage': [1750, 2100, 2450].forEach((f, i) => tone(f, 0.05, 'square', 0.05, f * 0.75, i * 0.06)); noiseBurst(0.08, 0.05, 0, 2800); break; // cog rattle
     default: break;
   }
 }
@@ -282,6 +286,8 @@ let waterMeshes = [];
 let hammerPivot = null;
 let hammerT = 0; // 0 = raised, 1 = struck (animated)
 let ghostGroup = null;
+let ghostType = 'domino';
+let workbenchGroup = null; // M4: salvage pile + stock rack (world-visible progression)
 let cursorMesh = null;
 let dprCap = 2;
 let particleScale = 1;
@@ -779,7 +785,8 @@ function feelInfo() {
   const ghostDenied = !!(sim && (
     cursorCell === CELL.IRON || cursorCell === CELL.BELL || cursorCell === CELL.HAMMER ||
     sim.pieces.has(cellKey(state.cursor.x, state.cursor.z)) ||
-    sim.pieces.size >= sim.chamber.budget
+    sim.pieces.size >= sim.chamber.budget ||
+    (SPECIAL_TYPES.includes(state.selectedType) && sim.stock && !sim.allowSpecials && (sim.stock[state.selectedType] || 0) <= 0)
   ));
   return {
     trauma: state.trauma,
@@ -804,6 +811,10 @@ function feelInfo() {
     fallenVisible: [...pieceVisuals.values()].filter((v) => v.fallAngle > 1.2).length,
     piecesVisible: pieceVisuals.size,
     simPieces: sim ? sim.pieces.size : 0,
+    salvage: save.salvage || 0,
+    stock: { ...(sim && sim.stock ? sim.stock : save.stock) },
+    cogCount: workbenchGroup ? (workbenchGroup.userData.cogCount || 0) : 0,
+    rackCount: workbenchGroup ? (workbenchGroup.userData.rackCount || 0) : 0,
   };
 }
 
@@ -982,8 +993,17 @@ function buildChamberScene(chamber) {
   hammerGroup.add(hammerPivot);
   chamberGroup.add(hammerGroup);
 
+  // Workbench corner (M4 world-visible progression): a brass bench
+  // west of the floor holding the salvage cog pile (grows with the
+  // balance) and a rack of owned special pieces. Rebuilt by
+  // updateWorkbenchProps() whenever salvage/stock changes.
+  workbenchGroup = new THREE.Group();
+  chamberGroup.add(workbenchGroup);
+  updateWorkbenchProps();
+
   // Ghost piece + cursor frame (placement feedback only).
-  ghostGroup = makePieceMesh('domino', true);
+  ghostGroup = makePieceMesh(state.selectedType, true);
+  ghostType = state.selectedType;
   ghostGroup.visible = false;
   chamberGroup.add(ghostGroup);
   const cursorGeo = new THREE.BoxGeometry(1.0, 0.04, 1.0);
@@ -1033,12 +1053,108 @@ function makePieceMesh(type, ghost = false) {
   group.add(chevron);
   group.userData.pivot = pivot;
   group.userData.slab = slab;
-  if (type === 'splitter' || type === 'heavy' || type === 'floater') {
-    // Sim-only specials (locked in M1 UI): tint so test builds read.
+  group.userData.pieceType = type;
+  // M4 authored silhouettes per special (readable in a still frame):
+  // splitter = forked fins + three chevrons, heavy = thick slab in
+  // an iron band, floater = slab riding a lashed timber raft.
+  if (type === 'splitter') {
     slab.material = slabMat.clone();
-    slab.material.color = new THREE.Color(type === 'splitter' ? 0x9fd8cc : type === 'heavy' ? 0x8a8a92 : 0x7ec8e3);
+    slab.material.color = new THREE.Color(0x9fd8cc);
+    const finMat = new THREE.MeshStandardMaterial({ color: 0x2a7a6e, roughness: 0.45, metalness: 0.6 });
+    for (const s of [-1, 1]) {
+      const fin = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.62, 0.5), finMat);
+      fin.position.set(s * 0.42, 0.34, -0.12);
+      fin.rotation.y = s * 0.5;
+      fin.castShadow = !ghost;
+      pivot.add(fin);
+      const side = new THREE.Mesh(chevronGeo, new THREE.MeshBasicMaterial({ color: 0x43b3a2, transparent: true, opacity: ghost ? 0.5 : 0.85 }));
+      side.rotation.x = -Math.PI / 2;
+      side.rotation.z = s * Math.PI / 2;
+      side.position.set(s * 0.32, 0.015, -0.05);
+      group.add(side);
+    }
+  } else if (type === 'heavy') {
+    slab.material = slabMat.clone();
+    slab.material.color = new THREE.Color(0x9a9aa4);
+    slab.scale.set(1.12, 1, 1.9);
+    const band = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.22, 0.52),
+      new THREE.MeshStandardMaterial({ color: 0x2a2a2e, roughness: 0.5, metalness: 0.75 }));
+    band.position.set(0, 0.52, -0.12);
+    band.castShadow = !ghost;
+    pivot.add(band);
+    chevron.scale.set(1.5, 1.5, 1);
+    chevron.position.z = 0.42;
+  } else if (type === 'floater') {
+    slab.material = slabMat.clone();
+    slab.material.color = new THREE.Color(0x7ec8e3);
+    const raftMat = new THREE.MeshStandardMaterial({ color: 0x6e5636, roughness: 0.9, metalness: 0.05 });
+    const raft = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.1, 0.62), raftMat);
+    raft.position.set(0, 0.02, -0.05);
+    raft.castShadow = !ghost;
+    group.add(raft);
+    for (const s of [-1, 1]) {
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.56, 10), raftMat);
+      barrel.rotation.x = Math.PI / 2;
+      barrel.position.set(s * 0.4, 0.06, -0.05);
+      barrel.castShadow = !ghost;
+      group.add(barrel);
+    }
+    chevron.material.color.setHex(0x7ec8e3);
   }
   return group;
+}
+
+// Rebuild the workbench props from the live save: cog pile height
+// tracks salvage, rack pieces track stock. A HUD number alone is
+// not progression (itch.io rule) — the bench shows it in the world.
+function updateWorkbenchProps() {
+  if (!workbenchGroup) return;
+  disposeGroup(workbenchGroup);
+  const benchMat = new THREE.MeshStandardMaterial({ color: 0x4a3820, roughness: 0.85, metalness: 0.15 });
+  const brassMat = new THREE.MeshStandardMaterial({ color: 0xb08d57, roughness: 0.35, metalness: 0.85, envMapIntensity: 0.55 });
+  const ironTopMat = new THREE.MeshStandardMaterial({ map: cachedTex('iron', makeIronTexture), color: 0x8a8a92, roughness: 0.6, metalness: 0.6, envMapIntensity: 0.25 });
+  const bx = 7.1; // just west of the floor (hammer side)
+  const bz = 0.4;
+  const bench = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.55, 3.4), benchMat);
+  bench.position.set(bx, 0.28, bz);
+  bench.castShadow = true; bench.receiveShadow = true;
+  workbenchGroup.add(bench);
+  const top = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.1, 3.6), ironTopMat);
+  top.position.set(bx, 0.6, bz);
+  top.castShadow = true;
+  workbenchGroup.add(top);
+  const trim = new THREE.Mesh(new THREE.BoxGeometry(1.74, 0.05, 3.64), brassMat);
+  trim.position.set(bx, 0.54, bz);
+  workbenchGroup.add(trim);
+  // Salvage pile: brass cogs, one per ~60 salvage (cap 18), stacked
+  // in a loose pyramid at the bench's near end.
+  const cogGeo = new THREE.CylinderGeometry(0.16, 0.16, 0.07, 12);
+  const cogCount = Math.min(18, Math.floor((save.salvage || 0) / 60));
+  const cogRand = mulberry32(4242);
+  for (let i = 0; i < cogCount; i++) {
+    const cog = new THREE.Mesh(cogGeo, brassMat);
+    const layer = Math.floor(i / 6);
+    cog.position.set(bx + (cogRand() - 0.5) * 0.7, 0.7 + layer * 0.09, bz - 1.15 + (cogRand() - 0.5) * 0.7);
+    cog.rotation.set(cogRand() * 0.6, cogRand() * Math.PI, cogRand() * 0.6);
+    cog.castShadow = true;
+    workbenchGroup.add(cog);
+  }
+  // Rack: one mini piece per stocked special (cap 4 shown per type),
+  // standing along the bench so owned pieces are visible at a glance.
+  let slot = 0;
+  for (const t of SPECIAL_TYPES) {
+    const n = Math.min(4, save.stock[t] || 0);
+    for (let i = 0; i < n; i++) {
+      const mini = makePieceMesh(t, false);
+      mini.scale.setScalar(0.55);
+      mini.position.set(bx, 0.65, bz - 0.5 + slot * 0.42);
+      mini.rotation.y = dirYaw('E');
+      workbenchGroup.add(mini);
+      slot += 1;
+    }
+  }
+  workbenchGroup.userData.cogCount = cogCount;
+  workbenchGroup.userData.rackCount = slot;
 }
 
 // Sync piece meshes to the sim: create/remove/rotate/stand/fall.
@@ -1117,9 +1233,18 @@ function syncPieces(sim, dt) {
   const cursorCell = cellAt(sim.chamber, state.cursor.x, state.cursor.z);
   const occupied = sim.pieces.has(cellKey(state.cursor.x, state.cursor.z));
   const budgetSpent = sim.pieces.size >= sim.chamber.budget;
-  const ghostDenied = cursorCell === CELL.IRON || cursorCell === CELL.BELL || cursorCell === CELL.HAMMER || occupied || budgetSpent;
+  const outOfStock = SPECIAL_TYPES.includes(state.selectedType) && sim.stock && !sim.allowSpecials && (sim.stock[state.selectedType] || 0) <= 0;
+  const ghostDenied = cursorCell === CELL.IRON || cursorCell === CELL.BELL || cursorCell === CELL.HAMMER || occupied || budgetSpent || outOfStock;
   const ghostWater = cursorCell === CELL.WATER && !occupied;
   const showGhost = state.phase === 'playing' && sim.phase === 'placing' && !state.removeMode;
+  // Ghost follows the selected piece type (M4 tray).
+  if (ghostGroup && ghostType !== state.selectedType) {
+    chamberGroup.remove(ghostGroup);
+    ghostGroup.traverse((o) => { if (o.material) o.material.dispose(); });
+    ghostGroup = makePieceMesh(state.selectedType, true);
+    ghostType = state.selectedType;
+    chamberGroup.add(ghostGroup);
+  }
   if (ghostGroup) {
     ghostGroup.visible = showGhost && !ghostDenied;
     if (showGhost) {
@@ -1127,11 +1252,16 @@ function syncPieces(sim, dt) {
       ghostGroup.rotation.y = dirYaw(state.ghostDir);
       const slab = ghostGroup.userData.slab;
       if (slab && slab.material) {
-        if (ghostWater) {
+        // Water warning tint only for pieces that actually sink
+        // (domino/splitter); floaters and heavies work on water.
+        const sinksOnWater = state.selectedType === 'domino' || state.selectedType === 'splitter';
+        if (ghostWater && sinksOnWater) {
           slab.material.color.setHex(0x7ec8e3);
           slab.material.opacity = 0.62;
-        } else {
+        } else if (state.selectedType === 'domino') {
           slab.material.color.setHex(0xffffff);
+          slab.material.opacity = 0.55;
+        } else {
           slab.material.opacity = 0.55;
         }
       }
@@ -1260,7 +1390,7 @@ function updateChainAnim(sim, dt) {
 }
 
 // ------------------------------------------------------------------ screens (stack)
-const SCREENS = ['menu', 'chambers', 'howto', 'settings', 'complete', 'pause'];
+const SCREENS = ['menu', 'chambers', 'howto', 'settings', 'complete', 'pause', 'workbench'];
 function showScreen(id) {
   for (const s of SCREENS) $(s).classList.toggle('hidden', s !== id);
   const playing = id === null;
@@ -1347,14 +1477,127 @@ function updateHud() {
   $('btn-reset').disabled = sim.phase !== 'placing';
   $('btn-rotate').disabled = sim.phase !== 'placing';
   $('btn-remove').classList.toggle('active', state.removeMode);
-  $('btn-piece-domino').classList.toggle('selected', state.selectedType === 'domino');
+  $('hud-salvage').textContent = `⚙ ${save.salvage || 0}`;
+  renderTray();
+}
+
+// M4 piece tray: domino always available; specials show their name
+// + live stock once unlocked (clear the gating chamber), else a
+// '?' silhouette naming the unlock. Out-of-stock stays selectable
+// so the denial can name itself — never silence.
+const TRAY_ORDER = ['domino', 'floater', 'heavy', 'splitter'];
+function renderTray() {
+  for (const t of TRAY_ORDER) {
+    const btn = $('btn-piece-' + t);
+    if (!btn) continue;
+    btn.classList.toggle('selected', state.selectedType === t);
+    if (t === 'domino') continue;
+    const unlocked = isSpecialUnlocked(save, t);
+    const stock = state.sim && state.sim.stock ? (state.sim.stock[t] || 0) : (save.stock[t] || 0);
+    btn.disabled = false;
+    if (!unlocked) {
+      btn.classList.add('locked');
+      btn.classList.remove('special', 'out-of-stock');
+      btn.innerHTML = '?';
+      btn.setAttribute('aria-label', `${PIECE_NAMES[t]} — clear chamber ${ECONOMY.unlockAfter[t]} to cast`);
+    } else {
+      btn.classList.remove('locked');
+      btn.classList.add('special');
+      btn.classList.toggle('out-of-stock', stock <= 0);
+      btn.innerHTML = `${PIECE_NAMES[t].toUpperCase()}<span class="stock-count">${stock}</span>`;
+      btn.setAttribute('aria-label', `Select ${PIECE_NAMES[t]} piece (${stock} in stock)`);
+    }
+  }
+}
+function selectPieceType(t) {
+  if (!isSpecialUnlocked(save, t) && t !== 'domino') {
+    toast(`${PIECE_NAMES[t]} is not cast yet — clear chamber ${ECONOMY.unlockAfter[t]} first.`, 2.2);
+    feedback('denied', { x: wx(state.cursor.x), y: 0.3, z: wz(state.cursor.z) });
+    state.lastDenied = 'locked';
+    return 'locked';
+  }
+  state.selectedType = t;
+  state.removeMode = false;
+  renderTray();
+  return 'ok';
+}
+
+// Workbench screen (M4 economy): buy specials with salvage. Every
+// refusal names its reason (locked / poor) — never silence.
+const WORKBENCH_DESC = {
+  floater: 'Stands on water and falls like a domino. Crosses flooded cells that sink everything else.',
+  heavy: 'Jumps two cells when struck and knocks through water. Mind the bell it might jump OVER.',
+  splitter: 'Falls three ways at once: forward and both sides. Forks one chain into two lanes. Sinks on water.',
+};
+function renderWorkbench() {
+  $('workbench-salvage').textContent = `⚙ ${save.salvage || 0} salvage`;
+  const list = $('workbench-list');
+  list.innerHTML = '';
+  for (const t of ['floater', 'heavy', 'splitter']) {
+    const unlocked = isSpecialUnlocked(save, t);
+    const item = document.createElement('div');
+    item.className = 'workbench-item' + (unlocked ? '' : ' locked-item');
+    const price = ECONOMY.price[t];
+    item.innerHTML =
+      `<span class="wb-name">${unlocked ? PIECE_NAMES[t] : '? — not cast yet'}</span>` +
+      `<span class="wb-desc">${unlocked ? WORKBENCH_DESC[t] : `Clear chamber ${ECONOMY.unlockAfter[t]} to unlock this casting.`}</span>` +
+      `<span class="wb-stock">Stock: ${save.stock[t] || 0}</span>`;
+    const buy = document.createElement('button');
+    buy.type = 'button';
+    buy.className = 'btn';
+    buy.id = 'btn-buy-' + t;
+    buy.textContent = unlocked ? `Cast — ⚙ ${price}` : 'Locked';
+    buy.disabled = !unlocked;
+    buy.addEventListener('click', () => doBuy(t));
+    item.appendChild(buy);
+    list.appendChild(item);
+  }
+}
+function doBuy(t) {
+  ensureAudio();
+  const out = buyPiece(save, t);
+  if (out !== 'ok') {
+    state.lastDenied = out;
+    toast(out === 'poor'
+      ? `Not enough salvage — a ${PIECE_NAMES[t]} costs ⚙ ${ECONOMY.price[t]}. Ring more bells.`
+      : `${PIECE_NAMES[t]} is not cast yet — clear chamber ${ECONOMY.unlockAfter[t]} first.`, 2.4);
+    feedback('denied', { x: 7.1, y: 0.8, z: 0.4 });
+    return out;
+  }
+  persistSave();
+  if (state.sim && state.sim.stock) state.sim.stock[t] = save.stock[t];
+  feedback('buy', { x: 7.1, y: 0.8, z: 0.4 }, `${PIECE_NAMES[t].toUpperCase()} CAST`, 0xffb46b);
+  toast(`${PIECE_NAMES[t]} cast — ${save.stock[t]} in stock.`, 1.8);
+  renderWorkbench();
+  renderTray();
+  updateWorkbenchProps();
+  updateMenuLines();
+  return 'ok';
+}
+function openWorkbench() {
+  renderWorkbench();
+  pushScreen('workbench', 'btn-workbench-close');
 }
 
 // ------------------------------------------------------------------ flow
 const solutionCache = new Map();
 function solutionFor(chamber) {
-  if (!solutionCache.has(chamber.id)) solutionCache.set(chamber.id, solveChamber(chamber).placements);
+  if (!solutionCache.has(chamber.id)) {
+    // M4-gated chambers (8–12) solve with specials; the rest use
+    // the domino solver. (Autopilot/demo only — never shown to the
+    // player as a hint.)
+    solutionCache.set(chamber.id, SPECIAL_SOLUTIONS[chamber.id] || solveChamber(chamber).placements);
+  }
   return solutionCache.get(chamber.id);
+}
+function syncStockFromSim() {
+  const sim = state.sim;
+  if (sim && sim.stock) {
+    save.stock = { ...sim.stock };
+    persistSave();
+    renderTray();
+    updateWorkbenchProps();
+  }
 }
 
 function startChamberById(id) {
@@ -1365,7 +1608,9 @@ function startChamberById(id) {
   lastHudBells = -1;
   lastHudPieces = -1;
   lastHudScore = -1;
-  state.sim = startChamber(id, nextSeed());
+  // M4: the sim carries a live copy of the special-piece stock;
+  // placing consumes, removing refunds, synced back to the save.
+  state.sim = startChamber(id, nextSeed(), { stock: { ...save.stock } });
   state.lastDenied = null;
   state.cursor = { x: Math.min(GRID_W - 1, chamber.hammer.x + DIRS[chamber.hammer.dir].x), z: chamber.hammer.z };
   state.ghostDir = chamber.hammer.dir;
@@ -1419,8 +1664,14 @@ function onRunEnd() {
   hideToast();
   const sim = state.sim;
   const chamber = sim.chamber;
-  recordBest(save, chamber.id, { won: true, score: sim.score, time: sim.time, rank: rankFor(sim) });
+  const firstClear = !(save.best[chamber.id] && save.best[chamber.id].rank);
+  const rank = rankFor(sim);
+  const earned = salvageForClear(chamber, rank, firstClear);
+  recordBest(save, chamber.id, { won: true, score: sim.score, time: sim.time, rank });
+  save.salvage = (save.salvage || 0) + earned;
   persistSave();
+  feedback('salvage', { x: wx(chamber.hammer.x), y: 1, z: wz(chamber.hammer.z) }, `+${earned} SALVAGE`, 0xffb46b);
+  updateWorkbenchProps();
   state.phase = 'complete';
   const last = chamber.id >= CHAMBERS.length;
   $('complete-title').textContent = last ? 'All Chambers Clear' : 'Chamber Cleared';
@@ -1430,13 +1681,13 @@ function onRunEnd() {
   $('complete-detail').textContent = `${chamber.name} cleared in ${fmtTime(sim.time)} with ${piecesUsed(sim)} piece${piecesUsed(sim) === 1 ? '' : 's'} (par ${chamber.par}).`;
   const best = save.best[chamber.id];
   $('complete-best').textContent = best ? `Best on this chamber: ${best.score}` : '';
-  const rank = rankFor(sim);
   const rankEl = $('complete-rank');
   rankEl.textContent = rank ? `RANK ${rank}` : '';
   rankEl.className = 'complete-best complete-rank-badge' + (rank ? ` rank-${rank}` : '');
   $('complete-rank-hint').textContent = rank === 'S'
     ? ''
     : `Rank S: clear in ${chamber.par} pieces with score ${chamber.parScore} or more.`;
+  $('complete-salvage').textContent = `Salvage earned: ⚙ ${earned} (balance ⚙ ${save.salvage}) — cast special pieces at the Workbench.`;
   $('btn-next').classList.toggle('hidden', last);
   pushScreen('complete', last ? 'btn-replay' : 'btn-next');
 }
@@ -1502,6 +1753,9 @@ function updateMenuLines() {
     : '';
   const next = CHAMBERS.find((c) => !(save.best[c.id] && save.best[c.id].rank));
   $('menu-hint').textContent = next ? `Next up: Chamber ${next.id} — ${next.name}` : 'Every chamber cleared. Chase the S ranks!';
+  const stockLine = SPECIAL_TYPES.filter((t) => isSpecialUnlocked(save, t))
+    .map((t) => `${PIECE_NAMES[t]} ×${save.stock[t] || 0}`).join(' · ');
+  $('menu-salvage').textContent = `⚙ ${save.salvage || 0} salvage${stockLine ? ' · ' + stockLine : ''}`;
   updatePlayLabel();
 }
 
@@ -1515,6 +1769,8 @@ const DENIED_TEXT = {
   budget: 'Piece budget spent — take a piece back first.',
   empty: 'No piece there to change.',
   locked: 'That piece has not been cast yet.',
+  nostock: 'Out of stock — cast more at the Workbench.',
+  poor: 'Not enough salvage.',
   badtype: 'That piece does not exist.',
   baddir: 'That facing does not exist.',
   toppling: 'The chain is running — wait for it to settle.',
@@ -1542,7 +1798,7 @@ function doPlace(gx, gz) {
   if (!sim || state.phase !== 'playing') return 'over';
   const out = placePiece(sim, gx, gz, state.selectedType, state.ghostDir);
   if (out !== 'ok') deniedFeedback(sim, out, gx, gz);
-  else drainEvents(sim);
+  else { drainEvents(sim); syncStockFromSim(); }
   updateHud();
   return out;
 }
@@ -1566,7 +1822,7 @@ function doRemoveAt(gx, gz) {
   if (!sim || state.phase !== 'playing') return 'over';
   const out = removePiece(sim, gx, gz);
   if (out !== 'ok') deniedFeedback(sim, out, gx, gz);
-  else drainEvents(sim);
+  else { drainEvents(sim); syncStockFromSim(); }
   updateHud();
   return out;
 }
@@ -1624,8 +1880,16 @@ function drainEvents(sim) {
           // Rules feedback, not an oracle: the piece IS placed, but
           // the player is told the water rule at the moment it
           // matters (M2 nit: water placement gave no warning).
-          feedback('waterplace', w, 'ON WATER', 0x43b3a2);
-          toast('Placed on water — it will sink when struck. Route around it.', 2.2);
+          // Floaters stand and heavies knock through — only sinking
+          // pieces (domino/splitter) get the warning.
+          if (e.piece === 'floater') {
+            feedback('waterplace', w, 'FLOATS', 0x7ec8e3);
+          } else if (e.piece === 'heavy') {
+            feedback('waterplace', w, 'KNOCKS THROUGH', 0xb8a888);
+          } else {
+            feedback('waterplace', w, 'ON WATER', 0x43b3a2);
+            toast('Placed on water — it will sink when struck. Route around it.', 2.2);
+          }
           break;
         case 'rotate': feedback('rotate', w, null, 0xd9b77c); break;
         case 'remove': feedback('remove', w, null, 0xb8a888); break;
@@ -1835,6 +2099,11 @@ function autopilotTick(dt) {
       const p = sol[state.autoIndex++];
       state.cursor = { x: p.x, z: p.z };
       state.ghostDir = p.dir;
+      // Test path only: autopilot tops up the sim stock so M4-gated
+      // chambers can be driven for screenshots/render checks. The
+      // player economy is untouched (save.stock not modified).
+      if (p.type && p.type !== 'domino' && sim.stock) sim.stock[p.type] = (sim.stock[p.type] || 0) + 1;
+      state.selectedType = p.type || 'domino';
       doPlace(p.x, p.z);
       state.autoTimer = 0.14;
     } else {
@@ -1944,6 +2213,9 @@ function wireUi() {
   press('btn-next', () => startChamberById(Math.min(CHAMBERS.length, state.chamberId + 1)));
   press('btn-replay', () => startChamberById(state.chamberId));
   press('btn-menu-complete', () => quitToMenu());
+  press('btn-workbench', () => openWorkbench());
+  press('btn-workbench-complete', () => openWorkbench());
+  press('btn-workbench-close', () => popScreen('btn-play'));
 
   ctlPress('btn-rotate', () => doRotateAt(state.cursor.x, state.cursor.z));
   ctlPress('btn-remove', () => {
@@ -1953,7 +2225,10 @@ function wireUi() {
   });
   ctlPress('btn-reset', () => doReset());
   ctlPress('btn-topple', () => doTopple());
-  ctlPress('btn-piece-domino', () => { state.selectedType = 'domino'; state.removeMode = false; updateHud(); });
+  ctlPress('btn-piece-domino', () => selectPieceType('domino'));
+  ctlPress('btn-piece-floater', () => selectPieceType('floater'));
+  ctlPress('btn-piece-heavy', () => selectPieceType('heavy'));
+  ctlPress('btn-piece-splitter', () => selectPieceType('splitter'));
 
   document.addEventListener('keydown', (e) => {
     const key = e.key.toLowerCase();
@@ -1976,6 +2251,10 @@ function wireUi() {
     else if (key === 't') { ensureAudio(); doTopple(); }
     else if (key === 'p') { pauseGame(); }
     else if (key === 'm') { setMuted(!settings.muted); }
+    else if (key === '1') { ensureAudio(); selectPieceType('domino'); }
+    else if (key === '2') { ensureAudio(); selectPieceType('floater'); }
+    else if (key === '3') { ensureAudio(); selectPieceType('heavy'); }
+    else if (key === '4') { ensureAudio(); selectPieceType('splitter'); }
   });
   document.addEventListener('pointerdown', () => ensureAudio(), { once: true });
 }
@@ -1997,6 +2276,8 @@ function info() {
     cursor: { ...state.cursor },
     ghostDir: state.ghostDir,
     selectedType: state.selectedType,
+    salvage: save.salvage || 0,
+    stock: { ...(sim && sim.stock ? sim.stock : save.stock) },
     removeMode: state.removeMode,
     lastDenied: state.lastDenied,
     demoStep: state.demoStep,
@@ -2012,6 +2293,7 @@ window.__foundry = {
   chambers: () => CHAMBERS.map((c) => ({
     id: c.id, name: c.name, bells: c.bells.length,
     budget: c.budget, par: c.par, parScore: c.parScore, parTime: c.parTime,
+    needs: c.needs || null,
     accent: c.accent, grid: [...c.grid], hammer: { ...c.hammer },
     bellsList: c.bells.map((b) => ({ ...b })),
   })),
@@ -2032,7 +2314,10 @@ window.__foundry = {
   reset: () => doReset(),
   setCursor: (x, z) => { state.cursor = { x, z }; },
   setGhostDir: (d) => { if (DIR_ORDER.includes(d)) state.ghostDir = d; },
-  selectPiece: (t) => { state.selectedType = t; updateHud(); },
+  selectPiece: (t) => { state.selectedType = t; renderTray(); updateHud(); },
+  buy: (t) => doBuy(t),
+  openWorkbench: () => openWorkbench(),
+  economy: () => ({ salvage: save.salvage || 0, stock: { ...save.stock }, price: { ...ECONOMY.price }, unlockAfter: { ...ECONOMY.unlockAfter } }),
   setRemoveMode: (on) => { state.removeMode = !!on; updateHud(); },
   cellScreen,
   autopilot: (on) => {
@@ -2061,6 +2346,7 @@ wireUi();
 if (renderer) wirePointer();
 state.selectedChamber = nextUnclearedId();
 renderChamberCards();
+renderTray();
 updateMenuLines();
 if (urlChamber >= 1 && urlChamber <= CHAMBERS.length) {
   startChamberById(urlChamber);
