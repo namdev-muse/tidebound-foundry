@@ -1,4 +1,4 @@
-// Tidebound Foundry v0.2.0 — Three.js presentation layer.
+// Tidebound Foundry v0.3.0 — Three.js presentation layer.
 // Pure sim lives in physics.js (no DOM, no Three.js). This file owns
 // rendering, input, audio, game feel and the screen stack.
 //
@@ -64,7 +64,7 @@ const state = {
   selectedChamber: 1,
   seedCounter: 1,
 };
-const fxCounts = { place: 0, rotate: 0, remove: 0, reset: 0, topple: 0, fall: 0, ring: 0, sink: 0, stop: 0, clear: 0, chainend: 0, denied: 0 };
+const fxCounts = { place: 0, rotate: 0, remove: 0, reset: 0, topple: 0, fall: 0, ring: 0, sink: 0, stop: 0, clear: 0, chainend: 0, denied: 0, budget: 0, waterplace: 0 };
 
 // Chain animation timeline (built from sim.lastResult.events on topple).
 const anim = { active: false, t: 0, items: [], total: 0, onDone: null };
@@ -143,27 +143,32 @@ function noiseBurst(dur, gain = 0.25, delay = 0, cutoff = 900) {
 function playSfx(name, opt = {}) {
   if (!audioCtx) return;
   switch (name) {
-    case 'place': tone(1900, 0.05, 'square', 0.07, 1200); noiseBurst(0.04, 0.08, 0, 3000); break; // brass clink
-    case 'rotate': tone(880, 0.04, 'square', 0.06, 660); break; // ratchet tick
-    case 'remove': tone(420, 0.09, 'triangle', 0.1, 180); noiseBurst(0.06, 0.1, 0, 1400); break;
-    case 'topple': noiseBurst(0.22, 0.3, 0, 700); tone(110, 0.3, 'sine', 0.32, 48); break; // hammer thump
+    case 'place': tone(1900, 0.05, 'square', 0.07, 1200); noiseBurst(0.04, 0.08, 0, 3000); tone(420, 0.06, 'triangle', 0.05, 300); break; // brass clink + body
+    case 'rotate': tone(880, 0.04, 'square', 0.06, 660); tone(1320, 0.03, 'square', 0.04, 990, 0.03); break; // ratchet tick x2
+    case 'remove': tone(420, 0.09, 'triangle', 0.1, 180); noiseBurst(0.06, 0.1, 0, 1400); tone(900, 0.05, 'square', 0.05, 600, 0.02); break;
+    case 'topple': noiseBurst(0.22, 0.3, 0, 700); tone(110, 0.3, 'sine', 0.32, 48); tone(55, 0.35, 'sine', 0.2, 36, 0.02); break; // hammer thump + sub
     case 'fall': { // wooden/brass knock, pitch climbs along the chain
       const p = 340 + (opt.step || 0) * 26;
       tone(p, 0.07, 'triangle', 0.16, p * 0.6); noiseBurst(0.03, 0.06, 0, 2200);
+      tone(p * 2.1, 0.04, 'sine', 0.05, p * 1.4);
       break;
     }
-    case 'ring': // cast bell: fundamental + inharmonic partials, long decay
-      tone(1180, 0.9, 'sine', 0.22);
-      tone(1180 * 2.76, 0.5, 'sine', 0.08);
-      tone(1180 * 5.4, 0.28, 'sine', 0.045);
-      tone(1180 * 0.5, 0.7, 'sine', 0.1);
+    case 'ring': { // cast bell: fundamental + inharmonic partials, long decay; pitch steps with bell index
+      const base = 1180 * Math.pow(2, ((opt.index || 0) % 3) * 2 / 12);
+      tone(base, 0.9, 'sine', 0.22);
+      tone(base * 2.76, 0.5, 'sine', 0.08);
+      tone(base * 5.4, 0.28, 'sine', 0.045);
+      tone(base * 0.5, 0.7, 'sine', 0.1);
+      tone(base * 1.5, 0.4, 'sine', 0.06, null, 0.02);
       break;
-    case 'sink': noiseBurst(0.4, 0.22, 0, 600); tone(300, 0.35, 'sine', 0.1, 90); break; // splash
-    case 'stop': tone(150, 0.12, 'sine', 0.12, 80); break;
-    case 'lost': tone(240, 0.22, 'sine', 0.1, 130); break;
-    case 'denied': tone(150, 0.14, 'square', 0.12, 95); break;
+    }
+    case 'sink': noiseBurst(0.45, 0.26, 0, 600); tone(300, 0.4, 'sine', 0.12, 80); noiseBurst(0.18, 0.12, 0.08, 1800); tone(620, 0.18, 'sine', 0.06, 240, 0.05); break; // splash + gurgle
+    case 'waterplace': noiseBurst(0.12, 0.1, 0, 900); tone(520, 0.14, 'sine', 0.07, 280); break; // soft plip warning
+    case 'stop': tone(150, 0.12, 'sine', 0.12, 80); noiseBurst(0.05, 0.06, 0, 800); break;
+    case 'lost': tone(240, 0.22, 'sine', 0.1, 130); tone(180, 0.2, 'sine', 0.07, 110, 0.08); break;
+    case 'denied': tone(150, 0.14, 'square', 0.12, 95); tone(110, 0.1, 'square', 0.08, 80, 0.06); break;
     case 'ui': tone(560, 0.06, 'square', 0.07, 740); break;
-    case 'clear': [659, 880, 1180, 1568].forEach((f, i) => tone(f, 0.35, 'sine', 0.16, null, i * 0.1)); break;
+    case 'clear': [659, 880, 1180, 1568, 1975].forEach((f, i) => tone(f, 0.4, 'sine', 0.16, null, i * 0.09)); tone(1180, 1.1, 'sine', 0.12, null, 0.45); tone(1180 * 2.76, 0.6, 'sine', 0.05, null, 0.45); break;
     default: break;
   }
 }
@@ -185,19 +190,31 @@ function scheduleMusic() {
       const osc = audioCtx.createOscillator(); const g = audioCtx.createGain();
       osc.type = 'triangle';
       osc.frequency.value = lift >= 2 && stepIdx === 8 ? root * 2 : root;
-      g.gain.setValueAtTime(0.09, t0);
+      g.gain.setValueAtTime(0.09 + lift * 0.008, t0);
       g.gain.exponentialRampToValueAtTime(0.001, t0 + beat * 1.8);
       osc.connect(g); g.connect(masterGain);
       osc.start(t0); osc.stop(t0 + beat * 1.9);
     }
+    // Foundry tick: a soft hammer tap that quickens as bells ring.
+    if (lift >= 1 && stepIdx % (lift >= 3 ? 2 : 4) === 2) {
+      const t0 = nextNoteTime;
+      const osc = audioCtx.createOscillator(); const g = audioCtx.createGain();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(1800, t0);
+      osc.frequency.exponentialRampToValueAtTime(900, t0 + 0.04);
+      g.gain.setValueAtTime(0.025, t0);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.06);
+      osc.connect(g); g.connect(masterGain);
+      osc.start(t0); osc.stop(t0 + 0.08);
+    }
     if (stepIdx === 0) {
-      const padNotes = lift >= 1 ? [0, 3, 7, 10] : [0, 3, 7];
+      const padNotes = lift >= 2 ? [0, 3, 7, 10, 14] : lift >= 1 ? [0, 3, 7, 10] : [0, 3, 7];
       for (const semis of padNotes) {
         const t0 = nextNoteTime;
         const osc = audioCtx.createOscillator(); const g = audioCtx.createGain();
         osc.type = 'sine';
         osc.frequency.value = root * 2 * Math.pow(2, semis / 12);
-        g.gain.setValueAtTime(0.03, t0);
+        g.gain.setValueAtTime(0.03 + lift * 0.004, t0);
         g.gain.exponentialRampToValueAtTime(0.001, t0 + beat * 8);
         osc.connect(g); g.connect(masterGain);
         osc.start(t0); osc.stop(t0 + beat * 8.1);
@@ -210,10 +227,24 @@ function scheduleMusic() {
       const osc = audioCtx.createOscillator(); const g = audioCtx.createGain();
       osc.type = 'sine';
       osc.frequency.value = root * 4 * Math.pow(2, semis / 12);
-      g.gain.setValueAtTime(0.045, t0);
+      g.gain.setValueAtTime(0.045 + lift * 0.006, t0);
       g.gain.exponentialRampToValueAtTime(0.001, t0 + beat * 0.9);
       osc.connect(g); g.connect(masterGain);
       osc.start(t0); osc.stop(t0 + beat);
+    }
+    // Bell shimmer: once any bell has rung, a faint high partial
+    // echoes the rung bells — the lift you can hear, not just count.
+    if (lift >= 1 && stepIdx === 12) {
+      const t0 = nextNoteTime;
+      for (let b = 0; b < lift; b++) {
+        const osc = audioCtx.createOscillator(); const g = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = 1180 * Math.pow(2, (b % 3) * 2 / 12) * 2;
+        g.gain.setValueAtTime(0.018, t0 + b * 0.12);
+        g.gain.exponentialRampToValueAtTime(0.001, t0 + b * 0.12 + beat * 1.4);
+        osc.connect(g); g.connect(masterGain);
+        osc.start(t0 + b * 0.12); osc.stop(t0 + b * 0.12 + beat * 1.5);
+      }
     }
     nextNoteTime += beat / 2;
     musicStep += 1;
@@ -328,6 +359,7 @@ function initThree() {
   chamberGroup = new THREE.Group();
   scene.add(chamberGroup);
   initParticles();
+  initRipples();
   window.addEventListener('resize', onResize);
   onResize();
 }
@@ -623,6 +655,54 @@ function particlesAlive() {
   return n;
 }
 
+// Chain ripples (M3): expanding brass/teal rings that travel the
+// chain — each fall, ring and sink spawns one, so the eye can
+// follow the knock cell by cell even in a still screenshot.
+// Pooled ring meshes, flat on the floor, scale + fade over ~0.7s.
+const R_MAX = 28;
+const ripples = [];
+let rippleCursor = 0;
+let ripplesSpawned = 0;
+function initRipples() {
+  const geo = new THREE.RingGeometry(0.32, 0.46, 28);
+  for (let i = 0; i < R_MAX; i++) {
+    const mat = new THREE.MeshBasicMaterial({ color: 0xd9b77c, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.y = -100;
+    mesh.visible = false;
+    scene.add(mesh);
+    ripples.push({ mesh, t: 1, dur: 0.7, maxScale: 2.2, baseOpacity: 0.85 });
+  }
+}
+function spawnRipple(x, y, z, hex = 0xd9b77c, maxScale = 2.2, dur = 0.7) {
+  if (!ripples.length) return;
+  const r = ripples[rippleCursor];
+  rippleCursor = (rippleCursor + 1) % R_MAX;
+  r.mesh.position.set(x, Math.max(0.12, y), z);
+  r.mesh.material.color.setHex(hex);
+  r.mesh.scale.setScalar(0.35);
+  r.mesh.material.opacity = r.baseOpacity;
+  r.mesh.visible = true;
+  r.t = 0;
+  r.dur = dur;
+  r.maxScale = maxScale;
+  ripplesSpawned += 1;
+}
+function updateRipples(dt) {
+  for (const r of ripples) {
+    if (r.t >= 1) { r.mesh.visible = false; continue; }
+    r.t = Math.min(1, r.t + dt / r.dur);
+    const eased = 1 - (1 - r.t) * (1 - r.t);
+    r.mesh.scale.setScalar(0.35 + eased * (r.maxScale - 0.35));
+    r.mesh.material.opacity = r.baseOpacity * (1 - r.t);
+    if (r.t >= 1) r.mesh.visible = false;
+  }
+}
+function ripplesAlive() {
+  return ripples.filter((r) => r.t < 1 && r.mesh.visible).length;
+}
+
 // ------------------------------------------------------------------ feel
 function addTrauma(amount) { state.trauma = clamp(state.trauma + amount, 0, 1); }
 function hitStop(dur) {
@@ -674,6 +754,19 @@ function feedback(event, worldPos = null, popText = null, hex = null, opt = {}) 
   if (worldPos && tier.particles > 0) {
     spawnParticles(worldPos.x, worldPos.y + 0.3, worldPos.z, hex || 0xd9b77c, tier.particles);
   }
+  // Chain ripple (M3): every knock/ring/sink leaves an expanding
+  // ring so the chain reads cell by cell. Colour follows the event:
+  // brass for falls, lamp-gold for rings, teal for water.
+  if (worldPos) {
+    if (event === 'fall') spawnRipple(worldPos.x, 0.12, worldPos.z, 0xd9b77c, 1.9, 0.6);
+    else if (event === 'ring') { spawnRipple(worldPos.x, 0.12, worldPos.z, 0xffb46b, 3.0, 0.85); spawnRipple(worldPos.x, 0.14, worldPos.z, 0xd9b77c, 2.0, 0.65); }
+    else if (event === 'sink') { spawnRipple(worldPos.x, 0.1, worldPos.z, 0x43b3a2, 2.6, 0.9); spawnRipple(worldPos.x, 0.11, worldPos.z, 0x7ec8e3, 1.7, 0.7); }
+    else if (event === 'topple') spawnRipple(worldPos.x, 0.12, worldPos.z, 0xd9b77c, 2.4, 0.7);
+    else if (event === 'place') spawnRipple(worldPos.x, 0.12, worldPos.z, 0xb08d57, 1.3, 0.45);
+    else if (event === 'waterplace') spawnRipple(worldPos.x, 0.1, worldPos.z, 0x43b3a2, 1.8, 0.7);
+    else if (event === 'clear') spawnRipple(worldPos.x, 0.12, worldPos.z, 0xffb46b, 4.2, 1.1);
+    else if (event === 'stop') spawnRipple(worldPos.x, 0.12, worldPos.z, 0xb8a888, 1.2, 0.45);
+  }
   if (popText && worldPos) {
     const s = worldToScreen(worldPos.x, worldPos.y + 1.2, worldPos.z);
     scorePop(popText, s.x, s.y);
@@ -682,6 +775,12 @@ function feedback(event, worldPos = null, popText = null, hex = null, opt = {}) 
 function feelInfo() {
   const shakeSetting = (settings.shake ?? 100) / 100;
   const sim = activeSim();
+  const cursorCell = sim ? cellAt(sim.chamber, state.cursor.x, state.cursor.z) : null;
+  const ghostDenied = !!(sim && (
+    cursorCell === CELL.IRON || cursorCell === CELL.BELL || cursorCell === CELL.HAMMER ||
+    sim.pieces.has(cellKey(state.cursor.x, state.cursor.z)) ||
+    sim.pieces.size >= sim.chamber.budget
+  ));
   return {
     trauma: state.trauma,
     shakeSetting,
@@ -691,9 +790,14 @@ function feelInfo() {
     flashEnabled: settings.flash !== false,
     fxCounts: { ...fxCounts },
     particlesAlive: particlesAlive(),
+    ripplesAlive: ripplesAlive(),
+    ripplesSpawned,
     bellsVisible: bellVisuals.filter((v) => v.group.visible).length,
     bellsRungVisible: bellVisuals.filter((v) => v.rung).length,
+    bellsSwinging: bellVisuals.filter((v) => v.swingT > 0).length,
     ghostVisible: !!(ghostGroup && ghostGroup.visible),
+    ghostDenied,
+    ghostOnWater: cursorCell === CELL.WATER,
     cursorVisible: !!(cursorMesh && cursorMesh.visible),
     waterVisible: waterMeshes.length,
     animating: anim.active,
@@ -978,10 +1082,16 @@ function syncPieces(sim, dt) {
     }
   }
   // Bells: rung state + swing decay. (Emissive colour is set once
-  // at build; only the intensity changes per frame.)
+  // at build; only the intensity changes per frame.) M3: the swing
+  // also pulses the emissive and pops the bell scale, so a ring
+  // reads in a still frame, not only in motion.
   for (const bv of bellVisuals) {
     bv.rung = sim.bellsRung.has(bv.index);
-    bv.bell.material.emissiveIntensity = bv.rung ? 0.55 : 0.0;
+    const swinging = bv.swingT > 0;
+    const pulse = swinging ? Math.abs(Math.sin(bv.swingT * 14)) * 0.9 * (bv.swingT / 1.4) : 0;
+    bv.bell.material.emissiveIntensity = (bv.rung ? 0.55 : 0.0) + pulse;
+    const pop = swinging ? 1 + Math.sin((bv.swingT / 1.4) * Math.PI) * 0.12 : 1;
+    bv.bell.scale.setScalar(pop);
     if (bv.swingT > 0) {
       bv.swingT = Math.max(0, bv.swingT - dt);
       const amp = Math.sin(bv.swingT * 14) * 0.5 * (bv.swingT / 1.4);
@@ -1000,20 +1110,41 @@ function syncPieces(sim, dt) {
     hammerPivot.rotation.x = -0.85 + target * 1.15;
   }
   // Ghost + cursor (placing only, never during a topple).
+  // M3 (M2 nit): the ghost must not invite a click it will deny.
+  // On iron/bell/hammer/occupied/budget-spent cells the ghost hides
+  // and the cursor turns danger-red; on water the ghost tints teal
+  // (placement allowed, sink warning — rules feedback, not oracle).
+  const cursorCell = cellAt(sim.chamber, state.cursor.x, state.cursor.z);
+  const occupied = sim.pieces.has(cellKey(state.cursor.x, state.cursor.z));
+  const budgetSpent = sim.pieces.size >= sim.chamber.budget;
+  const ghostDenied = cursorCell === CELL.IRON || cursorCell === CELL.BELL || cursorCell === CELL.HAMMER || occupied || budgetSpent;
+  const ghostWater = cursorCell === CELL.WATER && !occupied;
   const showGhost = state.phase === 'playing' && sim.phase === 'placing' && !state.removeMode;
   if (ghostGroup) {
-    ghostGroup.visible = showGhost;
+    ghostGroup.visible = showGhost && !ghostDenied;
     if (showGhost) {
       ghostGroup.position.set(wx(state.cursor.x), 0.09, wz(state.cursor.z));
       ghostGroup.rotation.y = dirYaw(state.ghostDir);
-      const occupied = sim.pieces.has(cellKey(state.cursor.x, state.cursor.z));
-      ghostGroup.visible = !occupied;
+      const slab = ghostGroup.userData.slab;
+      if (slab && slab.material) {
+        if (ghostWater) {
+          slab.material.color.setHex(0x7ec8e3);
+          slab.material.opacity = 0.62;
+        } else {
+          slab.material.color.setHex(0xffffff);
+          slab.material.opacity = 0.55;
+        }
+      }
     }
   }
   if (cursorMesh) {
     cursorMesh.visible = state.phase === 'playing' && sim.phase === 'placing';
     cursorMesh.position.set(wx(state.cursor.x), 0.11, wz(state.cursor.z));
-    cursorMesh.material.color.setHex(state.removeMode ? 0xe0684a : 0xd9b77c);
+    if (state.removeMode) cursorMesh.material.color.setHex(0xe0684a);
+    else if (ghostDenied) cursorMesh.material.color.setHex(0xe0684a);
+    else if (ghostWater) cursorMesh.material.color.setHex(0x43b3a2);
+    else cursorMesh.material.color.setHex(0xd9b77c);
+    cursorMesh.material.opacity = ghostDenied ? 0.5 : 0.35;
   }
 }
 
@@ -1065,6 +1196,7 @@ function updateChainAnim(sim, dt) {
       if (!item.fired && local >= 0) {
         item.fired = true;
         feedback('topple', { x: wx(e.x), y: 0.4, z: wz(e.z) }, null, 0xd9b77c);
+        spawnParticles(wx(e.x), 0.5, wz(e.z), 0xb8a888, 10, 1.0, 1.4); // dust burst off the hammer base
       }
     } else if (e.type === 'fall') {
       const v = pieceVisuals.get(cellKey(e.x, e.z));
@@ -1081,8 +1213,14 @@ function updateChainAnim(sim, dt) {
           bv.swingT = 1.4;
           bv.swingAxis = (e.dir === 'E' || e.dir === 'W') ? 'z' : 'x';
         }
-        feedback('ring', { x: wx(e.x), y: 1.0, z: wz(e.z) }, '+500', 0xffb46b);
+        feedback('ring', { x: wx(e.x), y: 1.0, z: wz(e.z) }, '+500', 0xffb46b, { index: e.index });
+        spawnParticles(wx(e.x), 1.1, wz(e.z), 0xffd9a0, 12, 0.9, 1.8); // bell glint spray
         if (state.phase === 'playing') toast(`Bell rung! ${sim.bellsRung.size}/${sim.chamber.bells.length}`, 1.6);
+      }
+    } else if (e.type === 'pass') {
+      if (!item.fired && local >= 0) {
+        item.fired = true;
+        spawnRipple(wx(e.x), 0.12, wz(e.z), 0xffb46b, 1.6, 0.5); // chain passing a rung bell still ripples
       }
     } else if (e.type === 'sink') {
       const v = pieceVisuals.get(cellKey(e.x, e.z));
@@ -1090,12 +1228,26 @@ function updateChainAnim(sim, dt) {
       if (!item.fired && local >= 0) {
         item.fired = true;
         feedback('sink', { x: wx(e.x), y: 0.15, z: wz(e.z) }, 'SANK!', 0x43b3a2);
-        spawnParticles(wx(e.x), 0.2, wz(e.z), 0x7ec8e3, 16, 1.2, 2.6);
+        // M3 water splash: tall droplet column + wide spray + foam.
+        spawnParticles(wx(e.x), 0.2, wz(e.z), 0x7ec8e3, 22, 1.2, 3.4);
+        spawnParticles(wx(e.x), 0.15, wz(e.z), 0x43b3a2, 14, 2.0, 1.6);
+        spawnParticles(wx(e.x), 0.3, wz(e.z), 0xd9f2ec, 8, 0.6, 2.2);
+        if (state.phase === 'playing') toast('Sank! A domino struck on water sinks — route around it.', 2.2);
       }
     } else if (e.type === 'stop') {
       if (!item.fired && local >= 0) {
         item.fired = true;
-        feedback('stop', { x: wx(Math.min(GRID_W - 1, Math.max(0, e.x))), y: 0.2, z: wz(Math.min(GRID_D - 1, Math.max(0, e.z))) }, null, 0xb8a888);
+        const sx = Math.min(GRID_W - 1, Math.max(0, e.x));
+        const sz = Math.min(GRID_D - 1, Math.max(0, e.z));
+        feedback('stop', { x: wx(sx), y: 0.2, z: wz(sz) }, null, 0xb8a888);
+        // Name WHY the chain died (post-action cue, never an oracle):
+        // the stop reason comes from the sim, shown after the fact.
+        if (state.phase === 'playing' && e.reason === 'water') {
+          spawnParticles(wx(sx), 0.15, wz(sz), 0x7ec8e3, 10, 1.4, 2.0);
+          toast('Chain died at the water — no piece to knock.', 1.8);
+        } else if (state.phase === 'playing' && e.reason === 'iron') {
+          toast('Chain stopped by iron.', 1.6);
+        }
       }
     }
   }
@@ -1162,9 +1314,13 @@ function updateHud() {
   const rung = bellsRungCount(sim);
   const bellsEl = $('hud-bells');
   bellsEl.textContent = `Bells ${rung}/${chamber.bells.length}`;
+  bellsEl.classList.toggle('all-rung', rung === chamber.bells.length && rung > 0);
   if (rung > lastHudBells && lastHudBells >= 0) pulseEl(bellsEl);
   lastHudBells = rung;
   const used = piecesUsed(sim);
+  const piecesWrap = $('hud-pieces');
+  piecesWrap.classList.toggle('budget-low', chamber.budget - used <= 2 && chamber.budget - used > 0);
+  piecesWrap.classList.toggle('budget-spent', used >= chamber.budget);
   if (used !== lastHudPieces) {
     const spent = lastHudPieces >= 0 && used > lastHudPieces;
     lastHudPieces = used;
@@ -1367,7 +1523,18 @@ const DENIED_TEXT = {
 function deniedFeedback(sim, reason, gx, gz) {
   state.lastDenied = reason;
   toast(DENIED_TEXT[reason] || 'That move is not allowed.', 1.8);
-  feedback('denied', { x: wx(clamp(gx, 0, GRID_W - 1)), y: 0.3, z: wz(clamp(gz, 0, GRID_D - 1)) });
+  const w = { x: wx(clamp(gx, 0, GRID_W - 1)), y: 0.3, z: wz(clamp(gz, 0, GRID_D - 1)) };
+  if (reason === 'budget') {
+    // Budget fail gets its own heavier bundle + HUD shake + pop,
+    // so spending the last piece reads differently from a misclick.
+    feedback('budget', w, 'BUDGET SPENT', 0xe0684a);
+    const wrap = $('hud-pieces');
+    wrap.classList.remove('budget-shake');
+    void wrap.offsetWidth;
+    wrap.classList.add('budget-shake');
+  } else {
+    feedback('denied', w);
+  }
   sim.events.length = 0;
 }
 function doPlace(gx, gz) {
@@ -1431,7 +1598,11 @@ function doTopple() {
     updateHud();
     if (settled === 'won') {
       feedback('clear', { x: wx(sim.chamber.hammer.x), y: 1, z: wz(sim.chamber.hammer.z) }, 'CHAMBER CLEAR', 0xd9b77c);
-      for (const b of sim.chamber.bells) spawnParticles(wx(b.x), 1.2, wz(b.z), 0xffb46b, 14);
+      for (const b of sim.chamber.bells) {
+        spawnParticles(wx(b.x), 1.2, wz(b.z), 0xffb46b, 18);
+        spawnParticles(wx(b.x), 1.0, wz(b.z), 0xd9b77c, 10, 1.2, 2.0);
+        spawnRipple(wx(b.x), 0.12, wz(b.z), 0xffb46b, 3.2, 1.0);
+      }
       onRunEnd();
     } else {
       feedback('chainend', { x: wx(sim.chamber.hammer.x), y: 0.5, z: wz(sim.chamber.hammer.z) });
@@ -1449,10 +1620,21 @@ function drainEvents(sim) {
       const w = { x: wx(clamp(e.x ?? 0, 0, GRID_W - 1)), y: 0.3, z: wz(clamp(e.z ?? 0, 0, GRID_D - 1)) };
       switch (e.type) {
         case 'place': feedback('place', w, null, 0xd9b77c); break;
+        case 'waterplace':
+          // Rules feedback, not an oracle: the piece IS placed, but
+          // the player is told the water rule at the moment it
+          // matters (M2 nit: water placement gave no warning).
+          feedback('waterplace', w, 'ON WATER', 0x43b3a2);
+          toast('Placed on water — it will sink when struck. Route around it.', 2.2);
+          break;
         case 'rotate': feedback('rotate', w, null, 0xd9b77c); break;
         case 'remove': feedback('remove', w, null, 0xb8a888); break;
         case 'reset': feedback('reset', w, null, 0x43b3a2); break;
-        case 'denied': feedback('denied', w); state.lastDenied = e.reason; break;
+        case 'denied':
+          state.lastDenied = e.reason;
+          if (e.reason === 'budget') feedback('budget', w, 'BUDGET SPENT', 0xe0684a);
+          else feedback('denied', w);
+          break;
         default: break;
       }
     } catch (err) { /* one bad event must never wedge the loop */ }
@@ -1721,6 +1903,7 @@ function loop(now) {
 
   updateWater(elapsed);
   updateParticles(dt);
+  updateRipples(animDt);
   updateDust(dt, elapsed);
   if (camera) {
     const shakeSetting = (settings.shake ?? 100) / 100;

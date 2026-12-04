@@ -1,4 +1,4 @@
-// Tidebound Foundry v0.2.0 — pure simulation core (no DOM, no Three.js).
+// Tidebound Foundry v0.3.0 — pure simulation core (no DOM, no Three.js).
 //
 // A 3D domino-chain puzzle: brass dominoes stand on a flooded foundry
 // floor (a 12x9 grid of dry stone, water, fixed iron blocks, bells and
@@ -41,7 +41,7 @@
 // (near..far). Directions: N (0,-1), E (1,0), S (0,1), W (-1,0);
 // rotation is clockwise N->E->S->W.
 
-export const VERSION = '0.2.0';
+export const VERSION = '0.3.0';
 
 // ---------------------------------------------------------------- helpers
 export function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
@@ -583,6 +583,7 @@ export function placePiece(sim, x, z, type = 'domino', dir = 'E') {
   sim.pieces.set(cellKey(x, z), { x, z, type, dir, fallen: false, sunk: false });
   sim.deniedReason = 'none';
   pushEvent(sim, 'place', x, z, { piece: type, dir });
+  if (cell === CELL.WATER) pushEvent(sim, 'waterplace', x, z, { piece: type });
   return 'ok';
 }
 
@@ -761,16 +762,18 @@ export const FEEDBACK_TIERS = {
 };
 export const FEEDBACK_LAYERS = ['sound', 'particles', 'shake', 'flash', 'pop', 'hitstop'];
 export const FEEDBACK = {
-  place: { tier: 'small', trauma: 0.10, hitStop: 0, sfx: 'place', particles: 4, flash: 0 },
-  rotate: { tier: 'small', trauma: 0.10, hitStop: 0, sfx: 'rotate', particles: 3, flash: 0 },
-  remove: { tier: 'small', trauma: 0.12, hitStop: 0, sfx: 'remove', particles: 6, flash: 0 },
-  reset: { tier: 'small', trauma: 0.10, hitStop: 0, sfx: 'ui', particles: 4, flash: 0 },
-  topple: { tier: 'medium', trauma: 0.34, hitStop: 0.05, sfx: 'topple', particles: 14, flash: 0.1 },
-  fall: { tier: 'small', trauma: 0.12, hitStop: 0, sfx: 'fall', particles: 5, flash: 0 },
-  ring: { tier: 'medium', trauma: 0.42, hitStop: 0.05, sfx: 'ring', particles: 26, flash: 0.25 },
-  sink: { tier: 'small', trauma: 0.16, hitStop: 0, sfx: 'sink', particles: 18, flash: 0 },
-  stop: { tier: 'small', trauma: 0.10, hitStop: 0, sfx: 'stop', particles: 6, flash: 0 },
-  clear: { tier: 'large', trauma: 0.85, hitStop: 0.12, sfx: 'clear', particles: 60, flash: 0.5 },
-  chainend: { tier: 'small', trauma: 0.14, hitStop: 0, sfx: 'lost', particles: 8, flash: 0 },
-  denied: { tier: 'small', trauma: 0.12, hitStop: 0, sfx: 'denied', particles: 4, flash: 0 },
+  place: { tier: 'small', trauma: 0.12, hitStop: 0, sfx: 'place', particles: 6, flash: 0 },
+  rotate: { tier: 'small', trauma: 0.11, hitStop: 0, sfx: 'rotate', particles: 4, flash: 0 },
+  remove: { tier: 'small', trauma: 0.14, hitStop: 0, sfx: 'remove', particles: 8, flash: 0 },
+  reset: { tier: 'small', trauma: 0.12, hitStop: 0, sfx: 'ui', particles: 8, flash: 0 },
+  topple: { tier: 'medium', trauma: 0.38, hitStop: 0.05, sfx: 'topple', particles: 18, flash: 0.12 },
+  fall: { tier: 'small', trauma: 0.13, hitStop: 0, sfx: 'fall', particles: 7, flash: 0 },
+  ring: { tier: 'medium', trauma: 0.45, hitStop: 0.05, sfx: 'ring', particles: 32, flash: 0.3 },
+  sink: { tier: 'medium', trauma: 0.32, hitStop: 0.05, sfx: 'sink', particles: 28, flash: 0.08 },
+  stop: { tier: 'small', trauma: 0.12, hitStop: 0, sfx: 'stop', particles: 8, flash: 0 },
+  clear: { tier: 'large', trauma: 0.9, hitStop: 0.12, sfx: 'clear', particles: 80, flash: 0.55 },
+  chainend: { tier: 'small', trauma: 0.16, hitStop: 0, sfx: 'lost', particles: 10, flash: 0 },
+  denied: { tier: 'small', trauma: 0.14, hitStop: 0, sfx: 'denied', particles: 6, flash: 0 },
+  budget: { tier: 'small', trauma: 0.18, hitStop: 0, sfx: 'denied', particles: 8, flash: 0 },
+  waterplace: { tier: 'small', trauma: 0.10, hitStop: 0, sfx: 'waterplace', particles: 10, flash: 0 },
 };

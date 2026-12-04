@@ -1,4 +1,4 @@
-/* Tidebound Foundry v0.2.0 — stamped-brass foundry UI kit.
+/* Tidebound Foundry v0.3.0 — stamped-brass foundry UI kit.
    Custom-authored for this game (user 2026-12-03, no generic
    defaults): blackened-iron plates with brass borders and rivet
    dots, engraved uppercase type, verdigris accents, warm lamplight
@@ -40,6 +40,7 @@ body.text-xlarge { --text-scale: 1.4; }
 body.reduce-flashing #hud-bells.pulse { animation: none; }
 body.reduce-flashing #hud-score.pulse { animation: none; }
 body.reduce-flashing .hud-pieces.charge-lost { animation: none; }
+body.reduce-flashing .hud-pieces.budget-shake { animation: none; }
 body.reduce-flashing .topple-btn.ready { animation: none; }
 #game-container, #game-container canvas {
   position: fixed; inset: 0; width: 100%; height: 100%; display: block;
@@ -222,20 +223,44 @@ h3 { font-family: var(--stamp); color: var(--lamp); margin: 14px 0 6px; letter-s
   border-radius: 3px;
   padding: 6px 12px;
 }
-#hud .hud-mid { justify-content: center; gap: 18px; }
+#hud .hud-mid { justify-content: center; gap: 22px; }
 #hud button { pointer-events: auto; }
 #hud-chamber { font-family: var(--stamp); letter-spacing: 0.08em; text-transform: uppercase; }
 .hud-best { color: var(--brass-bright); }
+/* M3 HUD hierarchy: bells are the one number that matters biggest,
+   pieces next, score/time subordinate. A brass divider keeps the
+   readouts from ever running together ("Bells 0/2PIECES" nit). */
+#hud-bells {
+  font-family: var(--stamp); font-weight: 900; font-size: 1.15rem;
+  letter-spacing: 0.08em; color: var(--text);
+  padding-right: 22px; margin-right: 0;
+  border-right: 1px solid rgba(176, 141, 87, 0.55);
+  display: inline-block;
+}
+#hud-bells.all-rung { color: var(--lamp); }
 #hud-bells.pulse, #hud-score.pulse { animation: pads-pulse 0.45s ease-out; }
 @keyframes pads-pulse {
   0% { transform: scale(1.35); color: var(--lamp); }
   100% { transform: scale(1); }
 }
-.hud-pieces { display: flex; align-items: center; gap: 6px; }
+.hud-pieces { display: flex; align-items: center; gap: 7px; }
 .hud-pieces.charge-lost { animation: charge-lost 0.5s ease-out; }
 @keyframes charge-lost {
   0% { transform: scale(1.25); filter: brightness(1.6); }
   100% { transform: scale(1); filter: none; }
+}
+/* Budget states: low = lamp-amber warning, spent = danger plate. */
+.hud-pieces.budget-low #hud-pieces-count { color: var(--lamp); font-weight: 800; }
+.hud-pieces.budget-low .hud-pieces-label { color: var(--lamp); }
+.hud-pieces.budget-spent #hud-pieces-count { color: var(--danger); font-weight: 900; }
+.hud-pieces.budget-spent .hud-pieces-label { color: var(--danger); }
+.hud-pieces.budget-shake { animation: budget-shake 0.4s ease-out; }
+@keyframes budget-shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-5px); }
+  40% { transform: translateX(5px); }
+  60% { transform: translateX(-4px); }
+  80% { transform: translateX(3px); }
 }
 .hud-pieces-label { font-family: var(--stamp); font-size: 0.75rem; letter-spacing: 0.16em; color: var(--muted); }
 #hud-pieces-pips { display: inline-flex; gap: 3px; }
