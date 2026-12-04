@@ -1,4 +1,4 @@
-// Tidebound Foundry v0.4.0 — bot harness (anti-slop gates).
+// Tidebound Foundry v0.5.0 — bot harness (anti-slop gates).
 // Run: node tests/bot.js
 //
 // Gates:

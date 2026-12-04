@@ -1,4 +1,4 @@
-// Tidebound Foundry v0.4.0 — smoke tests for the pure sim (physics.js).
+// Tidebound Foundry v0.5.0 — smoke tests for the pure sim (physics.js).
 // Run: node tests/smoke.js
 import {
   VERSION, GRID_W, GRID_D, CELL, DIRS, DIR_ORDER, rotateDir, cellKey,
@@ -27,7 +27,7 @@ function pieceMap(list) {
 }
 
 console.log('smoke: Tidebound Foundry ' + VERSION);
-check('version is 0.4.0', VERSION === '0.4.0', VERSION);
+check('version is 0.5.0', VERSION === '0.5.0', VERSION);
 check('12 chambers defined', CHAMBERS.length === 12);
 check('chamber ids run 1..12 in order', CHAMBERS.every((c, i) => c.id === i + 1),
   CHAMBERS.map((c) => c.id).join(','));

@@ -1,4 +1,4 @@
-// Tidebound Foundry v0.4.0 — size sweep screenshots.
+// Tidebound Foundry v0.5.0 — size sweep screenshots.
 // Serves the game dir over local HTTP and captures the menu + gameplay
 // at 1280x720, 2560x1080 and 1080x2340 (portrait), plus chamber-3,
 // chamber-12 (late-game) framing and a fail-state (chain sinking in water) shot. Inspect
@@ -38,6 +38,32 @@ async function fetchThreeModule() {
   const st = fs.statSync(THREE_CACHE);
   if (st.size < 100000) throw new Error('downloaded Three.js module is unexpectedly small');
   return THREE_CACHE;
+}
+
+// M5: game.js imports the postprocessing chain from three/addons.
+// Fulfil every addon URL from a local curl cache (same offline
+// discipline as the core module).
+const ADDON_PREFIX = 'https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/';
+const ADDON_CACHE = path.join(os.tmpdir(), 'tidebound-foundry-addons');
+async function fetchAddon(url) {
+  const rel = url.slice(ADDON_PREFIX.length);
+  const file = path.join(ADDON_CACHE, rel);
+  try {
+    if (fs.statSync(file).size > 200) return file;
+  } catch { /* not cached yet */ }
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  await new Promise((resolve, reject) => {
+    execFile('curl', ['-s', '-o', file, url], (err) => (err ? reject(err) : resolve()));
+  });
+  if (fs.statSync(file).size <= 200) throw new Error('downloaded addon is unexpectedly small: ' + rel);
+  return file;
+}
+async function routeThree(page, cached) {
+  await page.route(THREE_URL, (route) => route.fulfill({ path: cached }));
+  await page.route(ADDON_PREFIX + '**', async (route) => {
+    const file = await fetchAddon(route.request().url());
+    await route.fulfill({ path: file, contentType: 'text/javascript' });
+  });
 }
 
 const MIME = {
@@ -108,7 +134,7 @@ try {
     const page = await context.newPage();
     page.on('console', (msg) => { if (msg.type() === 'error') errors.push(size.name + ' console: ' + msg.text()); });
     page.on('pageerror', (err) => errors.push(size.name + ' pageerror: ' + String(err)));
-    await page.route(THREE_URL, (route) => route.fulfill({ path: cached }));
+    await routeThree(page, cached);
     await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'domcontentloaded', timeout: 30000 });
     await page.waitForFunction(() => window.__foundry, null, { timeout: 30000 });
     await page.waitForTimeout(2500);
@@ -130,7 +156,7 @@ try {
     const page = await context.newPage();
     page.on('console', (msg) => { if (msg.type() === 'error') errors.push('chamber3 console: ' + msg.text()); });
     page.on('pageerror', (err) => errors.push('chamber3 pageerror: ' + String(err)));
-    await page.route(THREE_URL, (route) => route.fulfill({ path: cached }));
+    await routeThree(page, cached);
     await page.goto(`http://127.0.0.1:${port}/?chamber=3`, { waitUntil: 'domcontentloaded', timeout: 30000 });
     await page.waitForFunction(() => window.__foundry && window.__foundry.state.phase === 'playing', null, { timeout: 30000 });
     await page.evaluate(() => window.__foundry.autopilot(true));
@@ -146,7 +172,7 @@ try {
     const page = await context.newPage();
     page.on('console', (msg) => { if (msg.type() === 'error') errors.push('chamber12 console: ' + msg.text()); });
     page.on('pageerror', (err) => errors.push('chamber12 pageerror: ' + String(err)));
-    await page.route(THREE_URL, (route) => route.fulfill({ path: cached }));
+    await routeThree(page, cached);
     await page.goto(`http://127.0.0.1:${port}/?chamber=12`, { waitUntil: 'domcontentloaded', timeout: 30000 });
     await page.waitForFunction(() => window.__foundry && window.__foundry.state.phase === 'playing', null, { timeout: 30000 });
     await page.evaluate(() => window.__foundry.autopilot(true));
@@ -162,7 +188,7 @@ try {
     const page = await context.newPage();
     page.on('console', (msg) => { if (msg.type() === 'error') errors.push('fail console: ' + msg.text()); });
     page.on('pageerror', (err) => errors.push('fail pageerror: ' + String(err)));
-    await page.route(THREE_URL, (route) => route.fulfill({ path: cached }));
+    await routeThree(page, cached);
     await page.goto(`http://127.0.0.1:${port}/?chamber=3`, { waitUntil: 'domcontentloaded', timeout: 30000 });
     await page.waitForFunction(() => window.__foundry && window.__foundry.state.phase === 'playing', null, { timeout: 30000 });
     await page.evaluate(() => {

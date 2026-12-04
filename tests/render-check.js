@@ -1,4 +1,4 @@
-// Tidebound Foundry v0.4.0 — headless browser render check.
+// Tidebound Foundry v0.5.0 — headless browser render check.
 // Serves the game dir over local HTTP, loads it in a headless browser,
 // and asserts the M3 build by hook and by eye:
 //   - the menu renders over a LIVE 3D demo (a solver chain places +
@@ -63,6 +63,33 @@ async function fetchThreeModule() {
   const st = fs.statSync(THREE_CACHE);
   if (st.size < 100000) throw new Error('downloaded Three.js module is unexpectedly small');
   return THREE_CACHE;
+}
+
+// M5: game.js imports the postprocessing chain from three/addons.
+// Fulfil every addon URL from a local curl cache (same offline
+// discipline as the core module) so the check never depends on
+// CDN reachability from the browser.
+const ADDON_PREFIX = 'https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/';
+const ADDON_CACHE = path.join(os.tmpdir(), 'tidebound-foundry-addons');
+async function fetchAddon(url) {
+  const rel = url.slice(ADDON_PREFIX.length);
+  const file = path.join(ADDON_CACHE, rel);
+  try {
+    if (fs.statSync(file).size > 200) return file;
+  } catch { /* not cached yet */ }
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  await new Promise((resolve, reject) => {
+    execFile('curl', ['-s', '-o', file, url], (err) => (err ? reject(err) : resolve()));
+  });
+  if (fs.statSync(file).size <= 200) throw new Error('downloaded addon is unexpectedly small: ' + rel);
+  return file;
+}
+async function routeThree(page, cached) {
+  await page.route(THREE_URL, (route) => route.fulfill({ path: cached }));
+  await page.route(ADDON_PREFIX + '**', async (route) => {
+    const file = await fetchAddon(route.request().url());
+    await route.fulfill({ path: file, contentType: 'text/javascript' });
+  });
 }
 
 const MIME = {
@@ -135,7 +162,7 @@ try {
     const page = await context.newPage();
     page.on('console', (msg) => { if (msg.type() === 'error') errors.push(`${tag} console: ${msg.text()}`); });
     page.on('pageerror', (err) => errors.push(`${tag} pageerror: ${String(err)}`));
-    await page.route(THREE_URL, (route) => route.fulfill({ path: cached }));
+    await routeThree(page, cached);
     return page;
   }
   async function clickCell(page, gx, gz) {
@@ -149,7 +176,7 @@ try {
   const page = await newPage(context, 'menu');
   await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'domcontentloaded', timeout: 30000 });
   await page.waitForFunction(() => window.__foundry, null, { timeout: 30000 });
-  check('hook version is 0.4.0', await page.evaluate(() => window.__foundry.version === '0.4.0'),
+  check('hook version is 0.5.0', await page.evaluate(() => window.__foundry.version === '0.5.0'),
     await page.evaluate(() => window.__foundry.version));
   await page.waitForTimeout(1500);
   const menuText = await page.evaluate(() => document.body.innerText);
@@ -180,6 +207,26 @@ try {
   await page.waitForFunction(() => window.__foundry.info().pieces > 0, null, { timeout: 30000 }).catch(() => {});
   check('demo places dominoes behind the menu', await page.evaluate(() => window.__foundry.info().pieces > 0),
     await page.evaluate(() => String(window.__foundry.info().pieces)));
+  // M5 PEAK evidence: selective bloom chain live, layered world
+  // populated, lamp halos + mist + furnace practical present.
+  check('M5: selective bloom chain is live (composer built, bloom on)', await page.evaluate(() => {
+    const f = window.__foundry.feel();
+    return f.bloomAvailable === true && f.bloomOn === true;
+  }), await page.evaluate(() => JSON.stringify(window.__foundry.feel())));
+  check('M5: layered world populated (foreground/midground/background props)', await page.evaluate(() =>
+    window.__foundry.feel().worldProps >= 40),
+    await page.evaluate(() => String(window.__foundry.feel().worldProps)));
+  check('M5: lamp halos, mist sheets and furnace practical present', await page.evaluate(() => {
+    const f = window.__foundry.feel();
+    return f.lampGlows === 3 && f.mistPlanes === 3 && f.furnaceLit === true;
+  }), await page.evaluate(() => JSON.stringify(window.__foundry.feel())));
+  check('M5: showpiece menu (shimmering stamp title + verb line + vignette)', await page.evaluate(() => {
+    const h1 = document.querySelector('#menu h1');
+    const sub = document.querySelector('#menu .title-sub');
+    const vig = document.getElementById('vignette');
+    return getComputedStyle(h1).animationName.includes('title-shimmer') &&
+      sub && sub.textContent.includes('topple') && !!vig;
+  }));
   await page.screenshot({ timeout: 120000, path: path.join(SHOTS_DIR, 'menu-1280x720.png') });
   console.log('render-check: menu shot captured');
 
@@ -210,6 +257,10 @@ try {
       const b = document.getElementById('btn-piece-' + t);
       return b && b.classList.contains('locked') && b.textContent.trim() === '?';
     })));
+  check('M5: domino tray plate carries its hand-drawn icon', await page.evaluate(() => {
+    const b = document.getElementById('btn-piece-domino');
+    return !!b.querySelector('svg.piece-icon') && b.textContent.includes('DOMINO');
+  }));
   check('M4: HUD salvage readout is visible (⚙ 0 on a fresh save)', await page.evaluate(() =>
     document.getElementById('hud-salvage').textContent.includes('⚙ 0')),
     await page.evaluate(() => document.getElementById('hud-salvage').textContent));
@@ -518,8 +569,11 @@ try {
   });
   const capBefore = await pageG.evaluate(() => window.__foundry.dprCap);
   check('high-DPI backing store matches the current DPR cap', backingBefore === Math.round(1280 * capBefore), `canvas width=${backingBefore} cap=${capBefore}`);
+  await pageG.evaluate(() => window.__foundry.triggerFpsGuard());
+  check('M5: FPS guard sheds bloom first (cheapest loss)', await pageG.evaluate(() =>
+    window.__foundry.fps().bloomOn === false && window.__foundry.dprCap === 2));
   await pageG.evaluate(() => { window.__foundry.triggerFpsGuard(); window.__foundry.triggerFpsGuard(); });
-  check('FPS guard drops the DPR cap to 1', await pageG.evaluate(() => window.__foundry.dprCap === 1));
+  check('FPS guard then drops the DPR cap to 1', await pageG.evaluate(() => window.__foundry.dprCap === 1));
   const backingAfter = await pageG.evaluate(() => document.querySelector('#game-container canvas').width);
   check('canvas backing store shrinks to 1x after the guard', backingAfter === 1280, `canvas width=${backingAfter}`);
   check('fps hook names the active FPS guard', await pageG.evaluate(() => window.__foundry.fps().guardActive === true));
